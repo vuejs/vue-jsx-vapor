@@ -10,10 +10,7 @@ use crate::{
     BlockIRNode, CreateNodesIRNode, DynamicFlag, GetTextChildIRNode, IfIRNode, OperationNode,
     SetNodesIRNode,
   },
-  transform::{
-    TransformContext,
-    v_if::{encode_if_block_shape, should_force_multi_root},
-  },
+  transform::{TransformContext, v_if::encode_if_block_shape},
 };
 
 use common::{
@@ -412,7 +409,6 @@ pub fn process_conditional_expression<'a>(
 
   let is_const_test = is_constant_node(test);
   let test = test.take_in(context.allocator);
-  let force_multi_root = should_force_multi_root(context);
   let allow_no_scope = context_block.root;
   Box::new(move || {
     let block = exit_block();
@@ -420,7 +416,7 @@ pub fn process_conditional_expression<'a>(
 
     let mut operation = IfIRNode {
       id,
-      block_shape: encode_if_block_shape(&block, force_multi_root, None, allow_no_scope),
+      block_shape: encode_if_block_shape(&block, None, allow_no_scope),
       positive: block,
       index: context.next_if_index(1),
       once: in_v_once || is_const_test,
@@ -459,7 +455,6 @@ fn set_negative<'a>(
   parent_node: &'a mut JSXChild<'a>,
 ) {
   let node = node.without_parentheses_mut().get_inner_expression_mut();
-  let force_multi_root = should_force_multi_root(context);
   let allow_no_scope = context_block.root;
   if let Expression::ConditionalExpression(node) = node {
     let node = node as *mut oxc_allocator::Box<ConditionalExpression>;
@@ -519,12 +514,10 @@ fn set_negative<'a>(
   if let Some(negative) = operation.negative.as_mut()
     && let Either::B(negative) = negative.as_mut()
   {
-    negative.block_shape =
-      encode_if_block_shape(&negative.positive, force_multi_root, None, allow_no_scope)
+    negative.block_shape = encode_if_block_shape(&negative.positive, None, allow_no_scope)
   }
   operation.block_shape = encode_if_block_shape(
     &operation.positive,
-    force_multi_root,
     operation.negative.as_deref(),
     allow_no_scope,
   )

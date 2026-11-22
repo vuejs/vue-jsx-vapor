@@ -607,8 +607,10 @@ fn v_on_with_v_if() {
   "#);
 }
 
+// The row is claimed by `createFor` itself, so the branch keeps its own shape:
+// no flag argument means single-root with an empty false branch.
 #[test]
-fn v_if_in_template_v_for_forces_multi_root_shape() {
+fn v_if_in_template_v_for_keeps_its_branch_shape() {
   let code = transform(
     r#"<template v-for={item in list}>
       <span v-if={item.ok}>
@@ -630,7 +632,7 @@ fn v_if_in_template_v_for_forces_multi_root_shape() {
   			const _x4 = _txt(_n4);
   			_setNodes(_x4, () => _for_item0.value.text);
   			return _n5;
-  		}, null, 10);
+  		});
   		return _n2;
   	}, void 0, 80);
   	return _n0;
@@ -1050,4 +1052,70 @@ fn long_if_chain_static_condition_keeps_the_selector_live() {
     !code.contains(&format!("], {});", VaporIfFlags::Once as i32)),
     "{code}"
   );
+}
+
+// The regression #16312 was about: a slot fallback under a `v-if` in a
+// `<template v-for>` used to claim the next range in the row, which belongs to
+// the fallback itself.
+#[test]
+fn slot_v_if_in_template_v_for_keeps_its_branch_shape() {
+  let code = transform(
+    r#"<template v-for={item in list}>
+      <slot v-if={item > 0} name="item"><li>fallback {item}</li></slot>
+    </template>"#,
+    None,
+  )
+  .code;
+  assert_snapshot!(code, @r#"
+  import { setNodes as _setNodes } from "/vue-jsx-vapor/vapor";
+  import { createFor as _createFor, createIf as _createIf, createSlot as _createSlot, template as _template, txt as _txt } from "vue";
+  const _t0 = _template("<li> ");
+  (() => {
+  	const _n0 = _createFor(() => list, (_for_item0) => {
+  		const _n2 = _createIf(() => _for_item0.value > 0, () => {
+  			const _n4 = _createSlot("item", null, () => {
+  				const _n5 = _t0();
+  				const _x5 = _txt(_n5);
+  				_setNodes(_x5, "fallback ", () => _for_item0.value);
+  				return _n5;
+  			});
+  			return _n4;
+  		});
+  		return _n2;
+  	}, void 0, 80);
+  	return _n0;
+  })();
+  "#);
+}
+
+// The same shape rule for a JSX ternary, which goes through the conditional
+// expression path instead of `v-if`.
+#[test]
+fn ternary_in_template_v_for_keeps_its_branch_shape() {
+  let code = transform(
+    r#"<template v-for={item in list}>{item.ok ? <li>{item.text}</li> : <b>no</b>}</template>"#,
+    None,
+  )
+  .code;
+  assert_snapshot!(code, @r#"
+  import { setNodes as _setNodes } from "/vue-jsx-vapor/vapor";
+  import { createFor as _createFor, createIf as _createIf, template as _template, txt as _txt } from "vue";
+  const _t0 = _template("<li> ");
+  const _t1 = _template("<b>no");
+  (() => {
+  	const _n0 = _createFor(() => list, (_for_item0) => {
+  		const _n2 = _createIf(() => _for_item0.value.ok, () => {
+  			const _n4 = _t0();
+  			const _x4 = _txt(_n4);
+  			_setNodes(_x4, () => _for_item0.value.text);
+  			return _n4;
+  		}, () => {
+  			const _n6 = _t1();
+  			return _n6;
+  		}, 261);
+  		return _n2;
+  	}, void 0, 80);
+  	return _n0;
+  })();
+  "#);
 }

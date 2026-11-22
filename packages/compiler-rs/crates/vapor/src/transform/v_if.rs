@@ -53,7 +53,6 @@ pub unsafe fn transform_v_if<'a>(
 
   let dynamic = &mut context_block.dynamic;
   dynamic.flags |= DynamicFlag::NonTemplate as i32;
-  let force_multi_root = should_force_multi_root(context);
   // Nested dynamic units are owned by an enclosing branch scope, so only mark
   // root-block branches with the compiler-proven no-scope flag.
   let allow_no_scope = context_block.root;
@@ -77,7 +76,7 @@ pub unsafe fn transform_v_if<'a>(
 
       context_block.dynamic.operation = Some(Box::new(OperationNode::If(IfIRNode {
         id,
-        block_shape: encode_if_block_shape(&block, force_multi_root, None, allow_no_scope),
+        block_shape: encode_if_block_shape(&block, None, allow_no_scope),
         positive: block,
         index: context.next_if_index(1),
         once: in_v_once || is_constant_node(dir_exp.as_ref().unwrap()),
@@ -176,12 +175,10 @@ pub unsafe fn transform_v_if<'a>(
     if let Some(negative) = last_if_node.negative.as_mut()
       && let Either::B(negative) = negative.as_mut()
     {
-      negative.block_shape =
-        encode_if_block_shape(&negative.positive, force_multi_root, None, allow_no_scope)
+      negative.block_shape = encode_if_block_shape(&negative.positive, None, allow_no_scope)
     }
     last_if_node.block_shape = encode_if_block_shape(
       &last_if_node.positive,
-      force_multi_root,
       last_if_node.negative.as_deref(),
       allow_no_scope,
     )
@@ -213,23 +210,12 @@ pub fn is_long_if_chain(head: &IfIRNode) -> bool {
 
 pub fn encode_if_block_shape(
   positive: &BlockIRNode,
-  force_multi_root: bool,
   negative: Option<&Either<BlockIRNode, IfIRNode>>,
   allow_no_scope: bool,
 ) -> i32 {
   // Pack the true/false branch shapes into one integer so runtime `createIf()`
   // can decode the selected branch with a single bit-mask operation.
-  let mut flags = if force_multi_root {
-    // the false branch is the rest of the chain, which renders its own branches
-    let negative_shape = if negative.is_some_and(|negative| matches!(negative, Either::B(_))) {
-      VaporBlockShape::ElseIf
-    } else {
-      VaporBlockShape::MultiRoot
-    };
-    VaporBlockShape::MultiRoot as i32 | (negative_shape as i32) << 2
-  } else {
-    get_block_shape(positive) | (get_negative_block_shape(negative) << 2)
-  };
+  let mut flags = get_block_shape(positive) | (get_negative_block_shape(negative) << 2);
 
   if allow_no_scope && can_skip_if_branch_scope(positive) {
     flags |= VaporIfFlags::TrueNoScope as i32;
@@ -244,13 +230,6 @@ pub fn encode_if_block_shape(
   }
 
   flags
-}
-
-// SSR renders `v-if` inside `<template v-for>` always output <!--[-->...<!--]-->.
-// should mark the block as multi-root
-pub fn should_force_multi_root(context: &TransformContext) -> bool {
-  let parent_directives = &context.parent_directives.borrow();
-  parent_directives.is_template && parent_directives.v_for.is_some()
 }
 
 fn get_negative_block_shape(negative: Option<&Either<BlockIRNode, IfIRNode>>) -> i32 {
