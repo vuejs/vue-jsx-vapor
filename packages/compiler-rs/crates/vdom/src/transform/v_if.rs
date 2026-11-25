@@ -14,7 +14,8 @@ use oxc_span::{GetSpan, SPAN, Span};
 use crate::{
   ast::{IfBranchNode, NodeTypes, VNodeCall},
   transform::{
-    Directives, TransformContext, cache_static::cache_static_children, utils::inject_prop,
+    Directives, TransformContext, cache_static::cache_static_children, stringify_static::NsContext,
+    utils::inject_prop,
   },
 };
 
@@ -237,7 +238,7 @@ pub fn create_children_codegen_node<'a>(
     inject_prop(codegen, key_property, context);
   }
   let children = &mut ast.vec1(unsafe { &mut *branch.node }.take_in(context.allocator));
-  cache_static_children(None, children, context, codegen_map);
+  cache_static_children(None, children, context, codegen_map, NsContext::default());
   branch.node = children.first_mut().unwrap();
   match codegen_map.remove(&span).unwrap() {
     NodeTypes::VNodeCall(vnode_call) => context.gen_vnode_call(vnode_call, codegen_map),

@@ -15,6 +15,7 @@ use crate::{
   transform::{
     Directives, TransformContext,
     cache_static::{cache_static_children, get_constant_type},
+    stringify_static::NsContext,
     utils::inject_prop,
   },
 };
@@ -176,6 +177,7 @@ pub unsafe fn transform_v_for<'a>(
         &mut node.children,
         context,
         &mut context.codegen_map.borrow_mut(),
+        NsContext::default(),
       );
     }
     let child_block = unsafe { &mut *codegen_map }.remove(&node_span).unwrap();

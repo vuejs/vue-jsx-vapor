@@ -10,7 +10,10 @@ use oxc_span::{GetSpan, SPAN};
 
 use crate::{
   ast::{NodeTypes, VNodeCall},
-  transform::{TransformContext, cache_static::cache_static_children, utils::inject_prop},
+  transform::{
+    TransformContext, cache_static::cache_static_children, stringify_static::NsContext,
+    utils::inject_prop,
+  },
 };
 
 use common::{
@@ -199,7 +202,13 @@ fn transform_branch<'a>(
       match codegen {
         NodeTypes::VNodeCall(mut vnode_call) => {
           vnode_call.is_block = true;
-          cache_static_children(None, &mut ast.vec1(branch), context, codegen_map);
+          cache_static_children(
+            None,
+            &mut ast.vec1(branch),
+            context,
+            codegen_map,
+            NsContext::default(),
+          );
           *exp = context.gen_vnode_call(vnode_call, codegen_map);
         }
         NodeTypes::CacheExpression(cache_exp) => {
