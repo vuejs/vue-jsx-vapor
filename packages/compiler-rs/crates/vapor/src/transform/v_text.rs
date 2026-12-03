@@ -21,6 +21,11 @@ pub fn transform_v_text<'a>(
   context: &'a TransformContext<'a>,
   context_block: &'a mut BlockIRNode<'a>,
 ) -> Option<DirectiveTransformResult<'a>> {
+  if node.children.iter().any(|c| !is_empty_text(c)) {
+    context.options.on_error.as_ref()(ErrorCodes::VTextWithChildren.message(), node.span);
+    node.children.clear();
+  };
+
   let exp = if let Some(value) = &mut dir.value
     && let Some(value) = jsx_attribute_value_to_expression(value, context.ast)
   {
@@ -28,11 +33,6 @@ pub fn transform_v_text<'a>(
   } else {
     context.options.on_error.as_ref()(ErrorCodes::VTextNoExpression.message(), dir.span);
     return None;
-  };
-
-  if node.children.iter().any(|c| !is_empty_text(c)) {
-    context.options.on_error.as_ref()(ErrorCodes::VTextWithChildren.message(), node.span);
-    node.children.clear();
   };
 
   let tag_name = node

@@ -80,6 +80,33 @@ fn should_raise_error_and_ignore_children_when_v_text_is_present() {
 }
 
 #[test]
+fn should_ignore_children_even_without_an_expression() {
+  // `v-text` owns the content either way: the children are dropped before the
+  // expression is read, so a missing expression leaves an empty element rather
+  // than falling back to rendering them.
+  let errors = RefCell::new(vec![]);
+  let code = transform(
+    "<div v-text>{msg}</div>",
+    Some(TransformOptions {
+      on_error: Box::new(|e, _| errors.borrow_mut().push(e)),
+      ..Default::default()
+    }),
+  )
+  .code;
+  assert_eq!(
+    *errors.borrow(),
+    vec![
+      ErrorCodes::VTextWithChildren.message(),
+      ErrorCodes::VTextNoExpression.message(),
+    ]
+  );
+  assert!(code.contains(r#"_template("<div>", 3)"#));
+  assert!(!code.contains("_txt"));
+  assert!(!code.contains("_setText"));
+  assert!(!code.contains("msg"));
+}
+
+#[test]
 fn should_raise_error_if_has_no_expression() {
   let error = RefCell::new(None);
   transform(
