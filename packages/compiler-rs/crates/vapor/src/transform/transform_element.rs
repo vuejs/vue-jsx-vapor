@@ -250,7 +250,7 @@ pub fn transform_native_element<'a>(
       }
       context.register_effect(
         context_block,
-        false,
+        *context.in_v_once.borrow(),
         OperationNode::SetDynamicProps(SetDynamicPropsIRNode {
           set_dynamic_props: true,
           props,

@@ -515,3 +515,35 @@ fn component_slot_content_keeps_its_effects() {
   })();
   "#);
 }
+
+#[test]
+fn spread_props_are_frozen() {
+  let code = transform("<div v-once {...props} />", None).code;
+  // A spread is applied once, like every other binding in a `v-once` region:
+  // it must not keep a render effect of its own.
+  assert!(!code.contains("_renderEffect"));
+  assert_snapshot!(code, @r#"
+  import { setDynamicProps as _setDynamicProps, template as _template } from "vue";
+  const _t0 = _template("<div>", 1);
+  (() => {
+  	const _n0 = _t0();
+  	_setDynamicProps(_n0, [props]);
+  	return _n0;
+  })();
+  "#);
+}
+
+#[test]
+fn spread_props_stay_reactive_without_v_once() {
+  // Outside `v-once` a spread still tracks: only the once region freezes it.
+  let code = transform("<div {...props} />", None).code;
+  assert_snapshot!(code, @r#"
+  import { renderEffect as _renderEffect, setDynamicProps as _setDynamicProps, template as _template } from "vue";
+  const _t0 = _template("<div>", 1);
+  (() => {
+  	const _n0 = _t0();
+  	_renderEffect(() => _setDynamicProps(_n0, [props]));
+  	return _n0;
+  })();
+  "#);
+}
