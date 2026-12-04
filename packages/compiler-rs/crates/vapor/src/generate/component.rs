@@ -26,6 +26,7 @@ use crate::generate::CodegenContext;
 use crate::generate::directive::gen_directive_modifiers;
 use crate::generate::event::gen_event_handler;
 use crate::generate::expression::gen_expression;
+use crate::generate::expression::gen_identifier;
 use crate::generate::prop::gen_prop_key;
 use crate::generate::prop::gen_prop_value;
 use crate::generate::prop::get_handler_modifier_postfix;
@@ -67,6 +68,14 @@ pub fn gen_create_component<'a>(
     ast
       .expression_identifier(SPAN, ast.str(&to_valid_asset_id(tag, "component")))
       .into()
+  } else if let Some((ns, rest)) = tag.split_once('.') {
+    let mut expression = gen_identifier(ns, context, tag_span, None);
+    for part in rest.split('.') {
+      expression = ast
+        .member_expression_static(SPAN, expression, ast.identifier_name(SPAN, part), false)
+        .into();
+    }
+    expression.into()
   } else {
     gen_expression(
       ast.expression_identifier(tag_span, ast.str(tag)),

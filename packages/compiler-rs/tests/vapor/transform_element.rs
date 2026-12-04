@@ -14,6 +14,73 @@ fn member_expression_component() {
 }
 
 #[test]
+fn member_expression_component_nested_namespace() {
+  let code = transform("<Form.Input.Sub/>", None).code;
+  assert_snapshot!(code, @r#"
+  import { createComponent as _createComponent } from "/vue-jsx-vapor/vapor";
+  (() => {
+  	const _n0 = _createComponent(Form.Input.Sub, null, null, true);
+  	return _n0;
+  })();
+  "#);
+}
+
+#[test]
+fn member_expression_component_resolves_slot_props() {
+  // The namespace is resolved like a plain tag, so a slot prop can be used as
+  // the root of a namespaced component instead of emitting a bare `Form`.
+  let code = transform("<Comp v-slot={({ Form })}><Form.Input/></Comp>", None).code;
+  assert_snapshot!(code, @r#"
+  import { createComponent as _createComponent } from "/vue-jsx-vapor/vapor";
+  (() => {
+  	const _n1 = _createComponent(Comp, null, (_slotProps0) => {
+  		const _n0 = _createComponent(_slotProps0.Form.Input, null, null, 2);
+  		return _n0;
+  	}, true);
+  	return _n1;
+  })();
+  "#);
+}
+
+#[test]
+fn member_expression_component_resolves_v_for_alias() {
+  let code = transform("<div v-for={item in list}><item.Bar/></div>", None).code;
+  assert_snapshot!(code, @r#"
+  import { createComponent as _createComponent } from "/vue-jsx-vapor/vapor";
+  import { createFor as _createFor, setInsertionState as _setInsertionState, template as _template } from "vue";
+  const _t0 = _template("<div>");
+  (() => {
+  	const _n0 = _createFor(() => list, (_for_item0) => {
+  		const _n3 = _t0();
+  		_setInsertionState(_n3);
+  		const _n2 = _createComponent(_for_item0.value.Bar);
+  		return _n3;
+  	}, void 0, 8);
+  	return _n0;
+  })();
+  "#);
+}
+
+#[test]
+fn member_expression_component_resolves_destructured_v_for_alias() {
+  let code = transform("<div v-for={({ Form } in list)}><Form.Input/></div>", None).code;
+  assert_snapshot!(code, @r#"
+  import { createComponent as _createComponent } from "/vue-jsx-vapor/vapor";
+  import { createFor as _createFor, setInsertionState as _setInsertionState, template as _template } from "vue";
+  const _t0 = _template("<div>");
+  (() => {
+  	const _n0 = _createFor(() => list, (_for_item0) => {
+  		const _n3 = _t0();
+  		_setInsertionState(_n3);
+  		const _n2 = _createComponent(_for_item0.value.Form.Input);
+  		return _n3;
+  	}, void 0, 8);
+  	return _n0;
+  })();
+  "#);
+}
+
+#[test]
 fn component_generate_single_root_component() {
   let code = transform("<Comp/>", None).code;
   assert_snapshot!(code, @r#"
