@@ -11,7 +11,7 @@ use oxc_ast::ast::{JSXAttribute, JSXElement};
 
 use crate::{
   ir::index::{BlockIRNode, GetTextChildIRNode, OperationNode, SetTextIRNode},
-  transform::{DirectiveTransformResult, TransformContext},
+  transform::{DirectiveTransformResult, TransformContext, transform_text::foster_parents_text},
 };
 
 pub fn transform_v_text<'a>(
@@ -63,7 +63,13 @@ pub fn transform_v_text<'a>(
   }
 
   let literal = get_text_like_value(&exp);
-  if let Some(literal) = literal.filter(|_| !is_raw_text_container(tag_name)) {
+  // The parser foster-parents text other than whitespace in front of the table,
+  // so a literal `v-text` on a table part cannot be written into the template
+  // string either.
+  let foster_parents = foster_parents_text(context);
+  if let Some(literal) = literal.filter(|literal| {
+    !is_raw_text_container(tag_name) && !(foster_parents && !literal.trim_ascii().is_empty())
+  }) {
     *context.children_template.borrow_mut() = vec![escape_html(literal)];
   } else {
     *context.children_template.borrow_mut() = vec![Cow::Borrowed(" ")];

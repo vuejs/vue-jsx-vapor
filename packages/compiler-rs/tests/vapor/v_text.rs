@@ -121,3 +121,33 @@ fn should_raise_error_if_has_no_expression() {
     Some(ErrorCodes::VTextNoExpression.message())
   );
 }
+
+#[test]
+fn literal_v_text_on_a_table_part_uses_a_text_node() {
+  // The parser foster-parents text other than whitespace in front of the
+  // table, so a literal cannot be written into the template string.
+  let code = transform(r#"<table v-text={"hello"}/>"#, None).code;
+  assert_snapshot!(code, @r#"
+  import { setText as _setText, template as _template, txt as _txt } from "vue";
+  const _t0 = _template("<table> ", 1);
+  (() => {
+  	const _n0 = _t0();
+  	const _x0 = _txt(_n0);
+  	_setText(_x0, "hello");
+  	return _n0;
+  })();
+  "#);
+}
+
+#[test]
+fn literal_v_text_outside_a_table_part_stays_inline() {
+  let code = transform(r#"<div v-text={"hello"}/>"#, None).code;
+  assert_snapshot!(code, @r#"
+  import { template as _template } from "vue";
+  const _t0 = _template("<div>hello", 3);
+  (() => {
+  	const _n0 = _t0();
+  	return _n0;
+  })();
+  "#);
+}

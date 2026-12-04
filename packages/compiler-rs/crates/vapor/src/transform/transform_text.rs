@@ -3,7 +3,7 @@ use std::{borrow::Cow, collections::HashSet};
 use napi::Either;
 use oxc_allocator::TakeIn;
 use oxc_ast::ast::{ConditionalExpression, Expression, JSXChild};
-use oxc_span::GetSpan;
+use oxc_span::{GetSpan, SPAN};
 
 use crate::{
   ir::index::{
@@ -229,11 +229,11 @@ fn register_text_placeholder<'a>(
   );
 }
 
-/// Whether the parent is a table part, whose text other than ascii whitespace
-/// the parser foster-parents in front of the table.
-fn foster_parents_text(context: &TransformContext<'_>) -> bool {
-  let parent = *context.ns.borrow();
-  parent.ns == 0 && parent.tag.is_some_and(is_foster_parenting_tag)
+/// Whether the current element is a table part, whose text other than ascii
+/// whitespace the parser foster-parents in front of the table.
+pub(crate) fn foster_parents_text(context: &TransformContext<'_>) -> bool {
+  let current = *context.ns.borrow();
+  current.ns == 0 && current.tag.is_some_and(is_foster_parenting_tag)
 }
 
 fn collect_adjacent_text<'a>(
@@ -314,38 +314,61 @@ fn process_text_container<'a>(
   seen: &mut HashSet<u32>,
 ) {
   let values = process_text_like_expressions(children, context, seen);
-  let literals = values.iter().map(get_text_like_value).collect::<Vec<_>>();
-  if literals.iter().all(|l| l.is_some()) {
-    *context.children_template.borrow_mut() = literals
-      .into_iter()
-      .flatten()
-      .map(escape_html)
-      .collect::<Vec<_>>();
-  } else {
-    *context.children_template.borrow_mut() = vec![Cow::Borrowed(" ")];
-    let parent = context.reference(&mut context_block.dynamic);
-    context.register_operation(
-      context_block,
-      OperationNode::GetTextChild(GetTextChildIRNode {
-        get_text_child: true,
-        parent,
-      }),
-      None,
-    );
-    let element = context.reference(&mut context_block.dynamic);
-    context.register_operation(
-      context_block,
-      OperationNode::SetNodes(SetNodesIRNode {
-        set_nodes: true,
-        element,
-        once: *context.in_v_once.borrow(),
-        values,
-        // indicates this node is generated, so prefix should be "x" instead of "n"
-        generated: true,
-      }),
-      None,
-    );
+  let text = concat_text_like_values(&values);
+  // Text other than ascii whitespace in a table part is foster-parented in
+  // front of the table by the parser, so it cannot be written into the
+  // template string.
+  match text {
+    Some(text) if !(foster_parents_text(context) && !text.trim_ascii().is_empty()) => {
+      *context.children_template.borrow_mut() = vec![escape_html(Cow::Owned(text))];
+    }
+    text => {
+      // A single text node, like the `textContent` write it stands in for.
+      let values = match text {
+        Some(text) => {
+          vec![
+            context
+              .ast
+              .expression_string_literal(SPAN, context.ast.str(&text), None),
+          ]
+        }
+        None => values,
+      };
+      *context.children_template.borrow_mut() = vec![Cow::Borrowed(" ")];
+      let parent = context.reference(&mut context_block.dynamic);
+      context.register_operation(
+        context_block,
+        OperationNode::GetTextChild(GetTextChildIRNode {
+          get_text_child: true,
+          parent,
+        }),
+        None,
+      );
+      let element = context.reference(&mut context_block.dynamic);
+      context.register_operation(
+        context_block,
+        OperationNode::SetNodes(SetNodesIRNode {
+          set_nodes: true,
+          element,
+          once: *context.in_v_once.borrow(),
+          values,
+          // indicates this node is generated, so prefix should be "x" instead of "n"
+          generated: true,
+        }),
+        None,
+      );
+    }
   }
+}
+
+/// Concatenates the literal values of `values` into a single string, or `None`
+/// as soon as one of them is not a literal.
+fn concat_text_like_values<'a>(values: &[Expression<'a>]) -> Option<String> {
+  let mut text = String::new();
+  for value in values {
+    text.push_str(get_text_like_value(value)?.as_ref());
+  }
+  Some(text)
 }
 
 fn process_text_like_expressions<'a>(

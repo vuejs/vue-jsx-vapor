@@ -682,3 +682,48 @@ fn leading_lt_in_bare_template_is_not_materialized() {
   "#);
   assert_eq!(code.matches("const _n0").count(), 1, "{code}");
 }
+
+#[test]
+fn literal_interpolation_in_a_table_part_uses_a_text_node() {
+  // The parser foster-parents text other than whitespace in front of the
+  // table, so a literal run has to be written from the runtime instead.
+  let code = transform(r#"<table>{"a"}{"b"}</table>"#, None).code;
+  assert_snapshot!(code, @r#"
+  import { setNodes as _setNodes } from "/vue-jsx-vapor/vapor";
+  import { template as _template, txt as _txt } from "vue";
+  const _t0 = _template("<table> ", 1);
+  (() => {
+  	const _n0 = _t0();
+  	const _x0 = _txt(_n0);
+  	_setNodes(_x0, "ab");
+  	return _n0;
+  })();
+  "#);
+}
+
+#[test]
+fn whitespace_literal_interpolation_in_a_table_part_stays_inline() {
+  // Whitespace is not foster-parented, so it stays part of the template.
+  let code = transform(r#"<table>{" "}</table>"#, None).code;
+  assert_snapshot!(code, @r#"
+  import { template as _template } from "vue";
+  const _t0 = _template("<table> ", 1);
+  (() => {
+  	const _n0 = _t0();
+  	return _n0;
+  })();
+  "#);
+}
+
+#[test]
+fn literal_interpolation_outside_a_table_part_stays_inline() {
+  let code = transform(r#"<div>{"a"}{"b"}</div>"#, None).code;
+  assert_snapshot!(code, @r#"
+  import { template as _template } from "vue";
+  const _t0 = _template("<div>ab", 1);
+  (() => {
+  	const _n0 = _t0();
+  	return _n0;
+  })();
+  "#);
+}
