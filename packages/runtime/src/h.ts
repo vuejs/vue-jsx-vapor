@@ -112,7 +112,7 @@ export function h(type: any, props?: any, children?: any): any {
     )
     if (ref) {
       const setRef = Vue.createTemplateRefSetter()
-      Vue.renderEffect(() => setRef(comp as any, ref!))
+      Vue.renderEffect(() => setRef(comp as any, ref as any))
     }
     return comp
   }
