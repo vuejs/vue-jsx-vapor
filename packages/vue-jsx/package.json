@@ -23,7 +23,8 @@
   },
   "files": [
     "dist",
-    "jsx-runtime"
+    "jsx-runtime",
+    "skills"
   ],
   "type": "module",
   "main": "dist/index.js",

@@ -131,3 +131,14 @@ npm i -D parcel @parcel/config-default parcel-transformer-vue-tsx @vue-jsx-vapor
 If your project mixes Vue Vapor TSX with other TSX variants, use a more specific pattern such as `*.vapor.tsx` instead.
 
 <br></details>
+
+## AI agents
+
+This package ships an agent skill at `skills/vue-jsx-vapor/SKILL.md`, covering the
+Vapor-default output, `VaporFor`, the `interop` option, and the migration to
+`vue-jsx`.
+
+```bash
+pnpm add -D skills
+npx skills sync -y
+```

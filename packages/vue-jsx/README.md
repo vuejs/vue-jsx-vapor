@@ -110,3 +110,36 @@ Rsbuild, esbuild, Bun, Nuxt, and Astro.
 
 - [Documentation](https://vuejsx.dev/)
 - [Playground](https://repl.vuejsx.dev/)
+
+## AI agents
+
+The package ships an agent skill at `skills/vue-jsx/SKILL.md`. It teaches coding
+agents the parts they get wrong most often: Virtual DOM vs Vapor output, the
+Vapor "body runs once" rule, `VaporFor` over `.map()`, `defineComponent`
+returning a render function while `defineVaporComponent` returns the block, how
+props, slots and `expose` reach the call site, and the missing global `JSX`
+namespace.
+
+Sync it into your agent after installing `vue-jsx`:
+
+```bash
+pnpm add -D skills
+npx skills sync -y
+```
+
+The skill is linked from `node_modules`, so it updates when you upgrade
+`vue-jsx`. To run it on every install, add a `prepare` script:
+
+```json
+{
+  "scripts": {
+    "prepare": "skills sync -y"
+  }
+}
+```
+
+Or install it without the dependency:
+
+```bash
+npx skills add vuejs/vue-jsx-vapor
+```
