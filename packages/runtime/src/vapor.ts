@@ -461,7 +461,7 @@ export const VaporFor = <
   }: {
     slots: VaporForSlots<T, Item, GetKey>
   },
-) => {
+): Block => {
   return Vue.createFor(
     () => props.in as any,
     (item, key, index) => {
