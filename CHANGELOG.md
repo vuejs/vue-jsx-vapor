@@ -1,5 +1,30 @@
 # [3.3.0-rc.7](https://github.com/vuejs/vue-jsx-vapor/compare/v3.2.31...v3.3.0-rc.7) (2026-11-17)
 
+## [3.2.32](https://github.com/vuejs/vue-jsx-vapor/compare/v3.2.30...v3.2.32) (2026-12-04)
+
+### Bug Fixes
+
+- **compiler-vapor:** keep static camelCase dom props out of the template ([84109d7](https://github.com/vuejs/vue-jsx-vapor/commit/84109d7aafe577d4d80d4d29d9e361224416f2e1))
+- **compiler/vapor:** avoid inlining foster-parented literal text ([71037e0](https://github.com/vuejs/vue-jsx-vapor/commit/71037e02a0130256820a4e26979534168daa11a4))
+- **compiler/vapor:** bind the style of a v-show element at runtime ([eecb3cf](https://github.com/vuejs/vue-jsx-vapor/commit/eecb3cf67ca4bc44c73d12a84483e362e755ce98))
+- **compiler/vapor:** freeze spread props under v-once ([826ce8b](https://github.com/vuejs/vue-jsx-vapor/commit/826ce8b3d5b8483f98a297c7e1e063298c0d1935))
+- **compiler/vapor:** hydrate <slot v-if> in <template v-for> ([71eeab4](https://github.com/vuejs/vue-jsx-vapor/commit/71eeab49816c69df8c8139f2a1bcbc2d8d154702))
+- **compiler/vapor:** ignore v-text children without an expression ([d34cfdf](https://github.com/vuejs/vue-jsx-vapor/commit/d34cfdfec08049f7105707592fc3ffeaae4eaab8))
+- **compiler/vapor:** resolve namespaced component tags ([9da1223](https://github.com/vuejs/vue-jsx-vapor/commit/9da122355895e7958f0bc8660ff586fea9529626))
+- **macros:** resolve string, numeric and computed keys in destructured props ([#87](https://github.com/vuejs/vue-jsx-vapor/issues/87)) ([6d2b665](https://github.com/vuejs/vue-jsx-vapor/commit/6d2b6659b1e41068a01729847e1ecbe8825a9a3a)), closes [#86](https://github.com/vuejs/vue-jsx-vapor/issues/86)
+
+### Features
+
+- **compiler-vdom:** port stringifyStatic from compiler-dom ([227516a](https://github.com/vuejs/vue-jsx-vapor/commit/227516afad7f07c0e98542b989568d46d7cc6aac))
+- **compiler:** support camelCase event modifiers on native DOM events ([#80](https://github.com/vuejs/vue-jsx-vapor/issues/80)) ([25f3b06](https://github.com/vuejs/vue-jsx-vapor/commit/25f3b06c2bc9f78ba15dce87bcffbaad6219fd00))
+
+## [3.2.31](https://github.com/vuejs/vue-jsx-vapor/compare/v3.2.30...v3.2.31) (2026-11-16)
+
+### Bug Fixes
+
+- **compiler-vapor:** keep static camelCase dom props out of the template ([84109d7](https://github.com/vuejs/vue-jsx-vapor/commit/84109d7aafe577d4d80d4d29d9e361224416f2e1))
+- **macros:** resolve string, numeric and computed keys in destructured props ([#87](https://github.com/vuejs/vue-jsx-vapor/issues/87)) ([6d2b665](https://github.com/vuejs/vue-jsx-vapor/commit/6d2b6659b1e41068a01729847e1ecbe8825a9a3a)), closes [#86](https://github.com/vuejs/vue-jsx-vapor/issues/86)
+
 # [3.3.0-rc.6](https://github.com/vuejs/vue-jsx-vapor/compare/v3.2.30...v3.3.0-rc.6) (2026-11-09)
 
 ### Bug Fixes

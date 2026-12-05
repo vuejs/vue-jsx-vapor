@@ -96,7 +96,6 @@ pub unsafe fn transform_v_slots<'a>(
     if let Some(JSXAttributeValue::ExpressionContainer(value)) = &mut dir.value
       && let Some(expression) = value.expression.as_expression_mut()
     {
-      *context.options.in_v_slot.borrow_mut() += 1;
       if expression.is_function() {
         *expression = ast.expression_object(
           SPAN,
@@ -235,7 +234,6 @@ pub unsafe fn transform_v_slots<'a>(
           }
           vnode_call.children = Some(Either3::C(exp));
         }
-        *context.options.in_v_slot.borrow_mut() -= 1;
       }))
     } else {
       context.options.on_error.as_ref()(ErrorCodes::VSlotsNoExpression.message(), dir.span);

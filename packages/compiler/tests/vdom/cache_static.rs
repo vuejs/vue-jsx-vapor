@@ -312,10 +312,10 @@ fn should_hoist_props_for_root_with_single_element_excluding_comments() {
   .code;
   assert_snapshot!(code, @r#"
   import { createVNodeCache as _createVNodeCache } from "/vue-jsx/vdom";
-  import { Fragment as _Fragment, createElementBlock as _createElementBlock, createElementVNode as _createElementVNode, openBlock as _openBlock } from "vue";
+  import { Fragment as _Fragment, createElementBlock as _createElementBlock, createStaticVNode as _createStaticVNode, openBlock as _openBlock } from "vue";
   (() => {
   	const _cache = _createVNodeCache("c2c8427c");
-  	return _openBlock(), _createElementBlock(_Fragment, null, [_cache[0] || (_cache[0] = _createElementVNode("div", { id: "a" }, [_createElementVNode("div", { id: "b" }, [_createElementVNode("div", { id: "c" }, [_createElementVNode("div", { id: "d" }, [_createElementVNode("div", { id: "e" }, "hello")])])])], -1))], 64);
+  	return _openBlock(), _createElementBlock(_Fragment, null, [_cache[0] || (_cache[0] = _createStaticVNode("<div id=\"a\"><div id=\"b\"><div id=\"c\"><div id=\"d\"><div id=\"e\">hello</div></div></div></div></div>", 1))], 64);
   })();
   "#);
 }

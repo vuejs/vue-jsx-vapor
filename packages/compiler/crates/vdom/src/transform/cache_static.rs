@@ -15,7 +15,10 @@ use oxc_span::{GetSpan, SPAN, Span};
 
 use crate::{
   ast::{ConstantTypes, NodeTypes, VNodeCallChildren, get_vnode_block_helper},
-  transform::TransformContext,
+  transform::{
+    TransformContext,
+    stringify_static::{NsContext, stringify_static},
+  },
 };
 
 pub fn cache_static<'a>(
@@ -29,14 +32,21 @@ pub fn cache_static<'a>(
     JSXChild::Fragment(node) => &mut node.children,
     _ => unimplemented!(),
   };
-  cache_static_children(Some(Either::A(node)), children, context, codegen_map);
+  cache_static_children(
+    Some(Either::A(node)),
+    children,
+    context,
+    codegen_map,
+    NsContext::default(),
+  );
 }
 
 pub fn cache_static_children<'a>(
   node: Option<Either<&JSXChild<'a>, &mut VNodeCallChildren<'a>>>,
-  children: &mut oxc_allocator::Vec<JSXChild<'a>>,
+  children: &mut oxc_allocator::Vec<'a, JSXChild<'a>>,
   context: &TransformContext<'a>,
   codegen_map: &mut HashMap<Span, NodeTypes<'a>>,
+  parent_ns: NsContext<'a>,
 ) {
   if !context.options.optimize {
     return;
@@ -44,7 +54,7 @@ pub fn cache_static_children<'a>(
   let codegen_map_ptr = codegen_map as *mut HashMap<Span, NodeTypes>;
   let child_len = children.len();
   let mut to_cache = vec![];
-  for child in children {
+  for child in children.iter_mut() {
     let child_ptr = child as *mut JSXChild;
     let child = unsafe { &mut *child_ptr };
     let child_span = child.span();
@@ -58,7 +68,7 @@ pub fn cache_static_children<'a>(
           if let Some(NodeTypes::VNodeCall(codegen)) = codegen_map.get_mut(&child.span) {
             codegen.patch_flag = Some(PatchFlags::Cached as i32);
           };
-          to_cache.push(unsafe { &mut *child_ptr });
+          to_cache.push(child_span);
           continue;
         }
       } else if let Some(codegen) = unsafe { &mut *codegen_map_ptr }.get_mut(&child_span)
@@ -102,16 +112,14 @@ pub fn cache_static_children<'a>(
               .into(),
           );
         }
-        to_cache.push(unsafe { &mut *child_ptr });
+        to_cache.push(child_span);
         continue;
       }
     }
 
     // walk further
-    if let JSXChild::Element(_) = unsafe { &*child_ptr } {
-      // if is_component {
-      //   *context.options.in_v_slot.borrow_mut() += 1;
-      // }
+    if let JSXChild::Element(child) = unsafe { &*child_ptr } {
+      let child_ns = NsContext::of(child, parent_ns, context.options);
       cache_static_children(
         Some(Either::A(unsafe { &*child_ptr })),
         match unsafe { &mut *child_ptr } {
@@ -121,10 +129,8 @@ pub fn cache_static_children<'a>(
         },
         context,
         codegen_map,
+        child_ns,
       );
-      // if is_component {
-      //   *context.options.in_v_slot.borrow_mut() -= 1;
-      // }
     }
   }
 
@@ -147,6 +153,14 @@ pub fn cache_static_children<'a>(
     }
   {
     // all children were hoisted - the entire children array is cacheable.
+    stringify_static(
+      unsafe { &mut *children },
+      context,
+      codegen_map,
+      &to_cache,
+      true,
+      parent_ns,
+    );
     *codegen_children = Either3::C(context.cache(
       context.gen_node_list(Either3::B(children), codegen_map),
       false,
@@ -156,8 +170,21 @@ pub fn cache_static_children<'a>(
     return;
   }
 
-  for child in to_cache {
-    let span = child.span();
+  let mut static_chunks = if to_cache.is_empty() {
+    HashMap::new()
+  } else {
+    stringify_static(children, context, codegen_map, &to_cache, false, parent_ns)
+  };
+
+  for span in to_cache {
+    if let Some(static_call) = static_chunks.remove(&span) {
+      // the chunk head keeps its cache slot, now holding the static vnode
+      codegen_map.insert(
+        span,
+        NodeTypes::CacheExpression(context.cache(static_call, false, false, false)),
+      );
+      continue;
+    }
     match codegen_map.remove(&span) {
       Some(NodeTypes::VNodeCall(codegen)) => {
         unsafe { &mut *codegen_map_ptr }.insert(

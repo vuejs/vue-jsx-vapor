@@ -115,6 +115,7 @@ pub unsafe fn transform_element<'a>(
   }
 
   let context_block_ptr = context_block as *mut BlockIRNode;
+  let has_v_show = directives.v_show.is_some();
   let props_result = build_props(
     directives,
     node,
@@ -158,6 +159,7 @@ pub unsafe fn transform_element<'a>(
         props_result,
         static_key,
         single_root,
+        has_v_show,
         ns,
         context,
         context_block,
@@ -229,6 +231,7 @@ pub fn transform_native_element<'a>(
   props_result: PropsResult<'a>,
   static_key: Option<Expression<'a>>,
   single_root: bool,
+  has_v_show: bool,
   ns: i32,
   context: &'a TransformContext<'a>,
   context_block: &'a mut BlockIRNode<'a>,
@@ -250,7 +253,7 @@ pub fn transform_native_element<'a>(
       }
       context.register_effect(
         context_block,
-        false,
+        *context.in_v_once.borrow(),
         OperationNode::SetDynamicProps(SetDynamicPropsIRNode {
           set_dynamic_props: true,
           props,
@@ -275,6 +278,14 @@ pub fn transform_native_element<'a>(
         let is_value_prop = tag == "input"
           && prop.modifier.is_none()
           && matches!(&prop.key, Expression::StringLiteral(key) if key.value == "value");
+        // A v-show on a non-root element reads its display back off the element
+        // when hydrating, which only a style bound at runtime provides: a folded
+        // style never sets `$sty`, and the server's `display: none` would
+        // replace the authored one for good. A root's style comes with the
+        // template meta, so it can stay folded.
+        let binds_style = has_v_show
+          && !single_root
+          && matches!(&prop.key, Expression::StringLiteral(key) if key.value == "style");
         if let Expression::StringLiteral(key) = &prop.key
           && values.len() == 1
           // `.prop` forces a dom property, which a content attribute in the
@@ -285,6 +296,7 @@ pub fn transform_native_element<'a>(
           && !DYNAMIC_KEYS.contains(&key.value.as_str())
           && !is_runtime_only_prop(tag, &key.value, ns)
           && !(is_value_prop && has_value_dep)
+          && !binds_style
         {
           template += " ";
           let value = first_value.value;

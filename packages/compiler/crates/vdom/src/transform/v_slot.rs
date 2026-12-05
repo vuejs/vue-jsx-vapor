@@ -25,6 +25,7 @@ use crate::{
   transform::{
     TransformContext,
     cache_static::cache_static_children,
+    stringify_static::NsContext,
     utils::is_dynamic_slots_component,
     v_for::{create_for_loop_params, get_for_parse_result},
     v_if::get_parent_condition,
@@ -78,9 +79,7 @@ pub unsafe fn track_slot_scopes<'a>(
         {
           parent.identifiers = identifiers.clone();
         }
-        *context.options.in_v_slot.borrow_mut() += 1;
         return Some(Box::new(move || {
-          *context.options.in_v_slot.borrow_mut() -= 1;
           context.options.remove_identifiers(identifiers);
         }));
       } else if is_component {
@@ -639,6 +638,12 @@ fn build_dynamic_slot<'a>(
   ast.expression_object(SPAN, props)
 }
 
+/// Generates the children list of a slot function.
+///
+/// The list handed to `cache_static_children` is the very array this returns,
+/// so stringification may splice it. That is what makes slot content safe to
+/// stringify here: the nodes removed from the list are removed from the array
+/// the slot function actually returns.
 fn gen_cache_node_list<'a>(
   node_children: &mut oxc_allocator::Vec<'a, JSXChild<'a>>,
   context: &'a TransformContext<'a>,
@@ -651,6 +656,7 @@ fn gen_cache_node_list<'a>(
         node_children,
         context,
         &mut context.codegen_map.borrow_mut(),
+        NsContext::default(),
       );
       children
     },
