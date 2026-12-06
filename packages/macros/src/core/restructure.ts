@@ -19,11 +19,7 @@ type Options = {
   skipDefaultProps?: boolean
   // Read the keys of the first parameter camelized, as Vue normalizes prop names.
   camelizeKeys?: boolean
-  generateRestProps?: (
-    restPropsName: string,
-    index: number,
-    list: Prop[],
-  ) => string | undefined
+  generateRestProps?: (restPropsName: string, index: number, list: Prop[]) => string | undefined
 }
 
 type Prop = {
@@ -39,11 +35,7 @@ type Prop = {
 // `.foo` or `[0]`, or the source of a computed key.
 type KeySegment = string | { computed: string }
 
-export function restructure(
-  s: MagicString,
-  node: FunctionalNode,
-  options: Options = {},
-): Prop[] {
+export function restructure(s: MagicString, node: FunctionalNode, options: Options = {}): Prop[] {
   let index = 0
   const propList: Prop[] = []
   for (const param of node.params) {
@@ -89,9 +81,7 @@ export function restructure(
         undefined,
         options.withDefaultsFrom ?? withDefaultsHelperId,
       )
-      const resolvedValues = values
-        .map((i) => `${i.defaultKey}: ${i.defaultValue}`)
-        .join(', ')
+      const resolvedValues = values.map((i) => `${i.defaultKey}: ${i.defaultValue}`).join(', ')
       prependFunctionalNode(
         node,
         s,
@@ -108,9 +98,7 @@ export function restructure(
             id.start!,
             id.end!,
             `${
-              parent?.type === 'ObjectProperty' && parent.shorthand
-                ? `${id.name}: `
-                : ''
+              parent?.type === 'ObjectProperty' && parent.shorthand ? `${id.name}: ` : ''
             }${prop.path}${prop.value}`,
           )
         }
@@ -148,10 +136,7 @@ function getProps(
         value: `[${index}]`,
       })
       propNames.push(`'${prop.name}'`)
-    } else if (
-      prop?.type === 'AssignmentPattern' &&
-      prop.left.type === 'Identifier'
-    ) {
+    } else if (prop?.type === 'AssignmentPattern' && prop.left.type === 'Identifier') {
       // [foo = 'foo']
       const defaultValue = getDefaultValue(prop.right)
       props.push({
@@ -178,25 +163,9 @@ function getProps(
           })
         } else {
           // { foo: { bar } = {} }
-          getProps(
-            s,
-            options,
-            prop.value.left,
-            `${path}${key.access}`,
-            props,
-            propKeyPath,
-          )
+          getProps(s, options, prop.value.left, `${path}${key.access}`, props, propKeyPath)
         }
-      } else if (
-        !getProps(
-          s,
-          options,
-          prop.value,
-          `${path}${key.access}`,
-          props,
-          propKeyPath,
-        )
-      ) {
+      } else if (!getProps(s, options, prop.value, `${path}${key.access}`, props, propKeyPath)) {
         // { foo: bar }
         const name =
           prop.value.type === 'Identifier'
@@ -224,10 +193,7 @@ function getProps(
         isRest: true,
       })
     } else if (prop) {
-      getProps(s, options, prop, `${path}[${index}]`, props, [
-        ...keyPath,
-        `[${index}]`,
-      ])
+      getProps(s, options, prop, `${path}[${index}]`, props, [...keyPath, `[${index}]`])
     }
   })
   return props.length ? props : undefined
@@ -270,9 +236,7 @@ function getDefaultKey(keyPath: KeySegment[]): string {
   }
   const path = keyPath
     .map((i) =>
-      typeof i === 'string'
-        ? i.replaceAll(/[`\\$]/g, String.raw`\$&`)
-        : `.\${${i.computed}}`,
+      typeof i === 'string' ? i.replaceAll(/[`\\$]/g, String.raw`\$&`) : `.\${${i.computed}}`,
     )
     .join('')
   return `[\`${path}\`]`
