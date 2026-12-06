@@ -118,3 +118,6 @@ export interface TransformReturn {
   errors: Array<CompilerDiagnostic>
   warnings: Array<CompilerDiagnostic>
 }
+
+/** The WASI flavor this loader instantiates. */
+export declare const __napiBindingTarget: 'wasm32-wasi'

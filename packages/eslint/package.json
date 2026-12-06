@@ -35,10 +35,10 @@
   },
   "dependencies": {
     "@prettier/sync": "^0.6.1",
-    "@typescript-eslint/utils": "^8.59.1"
+    "@typescript-eslint/utils": "^8.74.0"
   },
   "devDependencies": {
-    "eslint-vitest-rule-tester": "^3.1.0",
+    "eslint-vitest-rule-tester": "^3.2.0",
     "vitest": "catalog:"
   }
 }
