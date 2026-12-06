@@ -37,6 +37,9 @@
       ],
       "jsx-runtime": [
         "./jsx-runtime/index.d.ts"
+      ],
+      "jsx-dev-runtime": [
+        "./jsx-runtime/index.d.ts"
       ]
     }
   },
@@ -56,6 +59,7 @@
     "./bun": "./dist/bun.js",
     "./unplugin": "./dist/unplugin.js",
     "./jsx-runtime": "./jsx-runtime/index.js",
+    "./jsx-dev-runtime": "./jsx-runtime/index.js",
     "./volar": "./dist/volar.js",
     "./*": "./*"
   },
