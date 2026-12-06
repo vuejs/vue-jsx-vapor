@@ -16,8 +16,8 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.dependencies]
-napi = { version = "3.12.1", features = ["napi9"] }
-napi-derive = "3.6.3"
+napi = { version = "3.16.3", features = ["napi9"] }
+napi-derive = "3.7.2"
 
 oxc_parser = "0.161.0"
 oxc_ast = "0.161.0"
@@ -28,9 +28,9 @@ oxc_codegen = "0.161.0"
 oxc_span = "0.161.0"
 oxc_str = "0.161.0"
 oxc_diagnostics = "0.161.0"
-phf = { version = "0.13.1", features = ["macros"] }
-indexmap = "2.14.0"
-html-escape = "0.2.13"
+phf = { version = "0.14.0", features = ["macros"] }
+indexmap = "2.14.2"
+html-escape = "0.3.1"
 
 vdom = { path = "crates/vdom" }
 vapor = { path = "crates/vapor" }
@@ -54,8 +54,8 @@ vapor = { workspace = true }
 vdom = { workspace = true }
 
 [dev-dependencies]
-insta = "1.47.2"
-criterion = "0.7.0"
+insta = "1.49.0"
+criterion = "0.8.2"
 
 [[bench]]
 name = "bench_vdom"
@@ -66,7 +66,7 @@ name = "bench_vapor"
 harness = false
 
 [build-dependencies]
-napi-build = "2.6.0"
+napi-build = "2.7.0"
 
 [profile.release]
 lto = true
