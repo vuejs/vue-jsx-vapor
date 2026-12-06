@@ -1,3 +1,9 @@
+use oxc_allocator::{ArenaVec, TakeIn};
+use oxc_ast::ast::{
+  Argument, ArrayExpressionElement, ArrowFunctionBody, BindingPattern, ConditionalExpression,
+  Expression, FormalParameter, FormalParameterKind, FormalParameters, JSXAttributeValue, JSXChild,
+  JSXElement, ObjectPropertyKind, PropertyKey, Statement, Str,
+};
 use std::collections::HashSet;
 
 use common::{
@@ -9,15 +15,7 @@ use common::{
   patch_flag::SlotFlags,
 };
 use napi::Either;
-use oxc_allocator::TakeIn;
-use oxc_ast::{
-  NONE,
-  ast::{
-    Argument, ArrayExpressionElement, ConditionalExpression, Expression, FormalParameterKind,
-    JSXAttributeValue, JSXChild, JSXElement, NumberBase, ObjectPropertyKind, PropertyKey,
-    PropertyKind, Statement,
-  },
-};
+
 use oxc_span::{GetSpan, SPAN};
 
 use crate::{
@@ -102,13 +100,13 @@ pub fn build_slots<'a>(
   node: &'a mut JSXElement<'a>,
   context: &'a TransformContext<'a>,
 ) -> (Expression<'a>, bool) {
-  let ast = &context.ast;
+  let ast = context.ast;
   let _node = node as *mut JSXElement;
   let tag_name = directives.tag_name;
   let is_fragment = tag_name == "Fragment" || tag_name == "_Fragment";
   let is_for_component = tag_name == "For";
-  let mut slots_properties = ast.vec();
-  let mut dynamic_slots = ast.vec();
+  let mut slots_properties = ArenaVec::new_in(ast);
+  let mut dynamic_slots = ArenaVec::new_in(ast);
 
   // This can be further optimized to make
   // it dynamic when the slot children use the scope variables.
@@ -132,32 +130,32 @@ pub fn build_slots<'a>(
     .as_mut()
     .map(|node| resolve_directive(node, ast))
   {
-    let mut computed = false;
     on_component_slot_span = Some(dir.span);
     on_component_slot_value_span = dir.exp.map(|exp| exp.span());
-    slots_properties.push(ast.object_property_kind_object_property(
-      SPAN,
-      PropertyKind::Init,
-      if let Some(slot_name) = dir.arg.take() {
-        if let Some(value) = if let Expression::StringLiteral(name) = &slot_name {
-          Some(name.value.as_str())
+    let is_static = dir.is_static;
+    let slot_key = match dir.arg.take() {
+      // `<Comp v-slot="{ prop }">` — an unnamed slot
+      None => PropertyKey::new_static_identifier(SPAN, "default", ast),
+      // `v-slot:foo` / `v-slot:'foo-bar'` — a static name
+      Some(Expression::StringLiteral(literal)) if is_static => {
+        if literal.value.as_str().is_some_and(is_simple_identifier) {
+          PropertyKey::new_static_identifier(SPAN, literal.value.as_str().unwrap_or_default(), ast)
         } else {
-          computed = true;
-          has_dynamic_slots = true;
-          None
-        } && is_simple_identifier(value)
-        {
-          ast.expression_identifier(SPAN, value).into()
-        } else {
-          slot_name.into()
+          PropertyKey::StaticStringLiteral(literal)
         }
-      } else {
-        ast.property_key_static_identifier(SPAN, "default")
-      },
-      ast.expression_null_literal(SPAN),
+      }
+      // `v-slot:[foo]` — evaluated, so it stays a computed key
+      Some(slot_name) => {
+        has_dynamic_slots = true;
+        slot_name.into()
+      }
+    };
+    slots_properties.push(ObjectPropertyKind::new_object_property(
+      SPAN,
+      slot_key,
+      Expression::new_null_literal(SPAN, ast),
       false,
-      false,
-      computed,
+      ast,
     ))
   }
 
@@ -165,7 +163,7 @@ pub fn build_slots<'a>(
   //    <template v-slot:foo="{ prop }">
   let mut has_template_slots = false;
   let mut has_named_default_slot = false;
-  let mut implicit_default_children = ast.vec();
+  let mut implicit_default_children = ArenaVec::new_in(ast);
   let mut seen_slot_names = HashSet::new();
   let mut conditional_branch_index = 0;
 
@@ -174,7 +172,7 @@ pub fn build_slots<'a>(
 
     let _slot_element = slot_element as *mut JSXChild;
     let JSXChild::Element(slot_element) = slot_element else {
-      implicit_default_children.push(unsafe { &mut *_slot_element }.take_in(context.allocator));
+      implicit_default_children.push(unsafe { &mut *_slot_element }.take_in(&context.allocator));
       continue;
     };
     let slot_element_ptr = slot_element as *mut oxc_allocator::Box<JSXElement>;
@@ -188,7 +186,7 @@ pub fn build_slots<'a>(
       true
     } {
       // not a <template v-slot>, skip.
-      implicit_default_children.push(unsafe { &mut *_slot_element }.take_in(context.allocator));
+      implicit_default_children.push(unsafe { &mut *_slot_element }.take_in(&context.allocator));
       continue;
     }
 
@@ -207,50 +205,45 @@ pub fn build_slots<'a>(
     let slot_dir = slot_dir.unwrap();
     let slot_name = if let Some(slot_name) = slot_dir.arg {
       if let Expression::StringLiteral(name) = &slot_name {
-        static_slot_name = Some(name.value.as_str());
+        static_slot_name = Some(name.value.as_str().unwrap_or_default());
       } else {
         has_dynamic_slots = true;
       }
       slot_name
     } else {
       static_slot_name = Some("default");
-      ast.expression_string_literal(SPAN, "default", None)
+      Expression::new_string_literal(SPAN, "default", None, ast)
     };
     let slot_props = if let Some(expression) = &slot_dir.exp {
       let span = expression.span();
-      Some(ast.plain_formal_parameter(
+      Some(FormalParameter::new_plain(
         SPAN,
-        ast.binding_pattern_binding_identifier(span, span.source_text(context.source_text)),
+        BindingPattern::new_binding_identifier(span, span.source_text(context.source_text), ast),
+        ast,
       ))
     } else {
       None
     };
     let dir_loc = slot_dir.span;
 
-    let slot_function = ast.expression_arrow_function(
+    let slot_function = Expression::new_arrow_function_expression(
       SPAN,
-      true,
       false,
-      NONE,
-      ast.alloc_formal_parameters(
+      None,
+      FormalParameters::boxed(
         SPAN,
         FormalParameterKind::ArrowFormalParameters,
         if let Some(slot_props) = slot_props {
-          ast.vec1(slot_props)
+          ArenaVec::from_value_in(slot_props, ast)
         } else {
-          ast.vec()
+          ArenaVec::new_in(ast)
         },
-        NONE,
+        None,
+        ast,
       ),
-      NONE,
-      ast.function_body(
-        SPAN,
-        ast.vec(),
-        ast.vec1(ast.statement_expression(
-          SPAN,
-          gen_cache_node_list(&mut slot_element.children, context),
-        )),
-      ),
+      None,
+      (gen_cache_node_list(&mut slot_element.children, context)).into(),
+      ast,
     );
 
     // check if this slot is conditional (v-if/v-for)
@@ -262,19 +255,19 @@ pub fn build_slots<'a>(
     {
       has_dynamic_slots = true;
       dynamic_slots.push(
-        ast
-          .expression_conditional(
-            SPAN,
-            condition,
-            build_dynamic_slot(
-              slot_name,
-              slot_function,
-              Some(conditional_branch_index),
-              context,
-            ),
-            ast.expression_identifier(SPAN, "undefined"),
-          )
-          .into(),
+        Expression::new_conditional_expression(
+          SPAN,
+          condition,
+          build_dynamic_slot(
+            slot_name,
+            slot_function,
+            Some(conditional_branch_index),
+            context,
+          ),
+          Expression::new_identifier(SPAN, "undefined", ast),
+          ast,
+        )
+        .into(),
       );
     } else if let Some(v_else) = slot_directives
       .v_else
@@ -302,7 +295,7 @@ pub fn build_slots<'a>(
         unsafe { &mut *ret }.alternate = if let Some(value) = &mut v_else.value
           && let Some(condition) = context.jsx_attribute_value_to_expression(value)
         {
-          ast.expression_conditional(
+          Expression::new_conditional_expression(
             SPAN,
             condition,
             build_dynamic_slot(
@@ -311,7 +304,8 @@ pub fn build_slots<'a>(
               Some(conditional_branch_index),
               context,
             ),
-            ast.expression_identifier(SPAN, "undefined"),
+            Expression::new_identifier(SPAN, "undefined", ast),
+            ast,
           )
         } else {
           build_dynamic_slot(
@@ -338,35 +332,34 @@ pub fn build_slots<'a>(
         // Render the dynamic slots as an array and add it to the createSlot()
         // args. The runtime knows how to handle it appropriately.
         dynamic_slots.push(
-          ast
-            .expression_call(
+          Expression::new_call_expression(
+            SPAN,
+            Expression::new_identifier(
               SPAN,
-              ast.expression_identifier(SPAN, ast.str(context.options.helper("_renderList"))),
-              NONE,
-              ast.vec_from_array([
+              Str::from_str_in(context.options.helper("_renderList"), ast),
+              ast,
+            ),
+            None,
+            ArenaVec::from_array_in(
+              [
                 source.unwrap().into(),
-                ast
-                  .expression_arrow_function(
-                    SPAN,
-                    true,
-                    false,
-                    NONE,
-                    create_for_loop_params(value, key, index, None, context),
-                    NONE,
-                    ast.function_body(
-                      SPAN,
-                      ast.vec(),
-                      ast.vec1(ast.statement_expression(
-                        SPAN,
-                        build_dynamic_slot(slot_name, slot_function, None, context),
-                      )),
-                    ),
-                  )
-                  .into(),
-              ]),
-              false,
-            )
-            .into(),
+                Expression::new_arrow_function_expression(
+                  SPAN,
+                  false,
+                  None,
+                  create_for_loop_params(value, key, index, None, context),
+                  None,
+                  (build_dynamic_slot(slot_name, slot_function, None, context)).into(),
+                  ast,
+                )
+                .into(),
+              ],
+              ast,
+            ),
+            false,
+            ast,
+          )
+          .into(),
         );
       };
     } else {
@@ -382,119 +375,130 @@ pub fn build_slots<'a>(
         }
       }
 
-      slots_properties.push(ast.object_property_kind_object_property(
+      slots_properties.push(ObjectPropertyKind::new_object_property(
         SPAN,
-        PropertyKind::Init,
-        match static_slot_name {
-          Some(name) if is_simple_identifier(name) => ast.expression_identifier(SPAN, name).into(),
-          _ => slot_name.into(),
+        match (static_slot_name, slot_name) {
+          // `v-slot:foo` — a plain identifier name
+          (Some(name), _) if is_simple_identifier(name) => {
+            PropertyKey::new_static_identifier(SPAN, name, ast)
+          }
+          // `v-slot:foo-bar` — static, but has to be quoted
+          (Some(_), Expression::StringLiteral(literal)) => {
+            PropertyKey::StaticStringLiteral(literal)
+          }
+          // `v-slot:[foo]` — evaluated
+          (_, slot_name) => slot_name.into(),
         },
-        ast.expression_call(
+        Expression::new_call_expression(
           SPAN,
-          ast.expression_identifier(
+          Expression::new_identifier(
             SPAN,
             if is_for_component {
               ""
             } else {
               context.options.helper("_withCtx")
             },
+            ast,
           ),
-          NONE,
-          ast.vec1(slot_function.into()),
+          None,
+          ArenaVec::from_value_in(slot_function.into(), ast),
           false,
+          ast,
         ),
         false,
-        false,
-        static_slot_name.is_none(),
+        ast,
       ))
     }
   }
 
   if on_component_slot_span.is_some() {
     if let Some(ObjectPropertyKind::ObjectProperty(prop)) = slots_properties.first_mut() {
-      prop.value = ast.expression_call(
+      prop.value = Expression::new_call_expression(
         SPAN,
-        ast.expression_identifier(
+        Expression::new_identifier(
           SPAN,
           if is_for_component {
             ""
           } else {
             context.options.helper("_withCtx")
           },
+          ast,
         ),
-        NONE,
-        ast.vec1(
-          ast
-            .expression_arrow_function(
+        None,
+        ArenaVec::from_value_in(
+          Expression::new_arrow_function_expression(
+            SPAN,
+            false,
+            None,
+            FormalParameters::boxed(
               SPAN,
-              true,
-              false,
-              NONE,
-              ast.alloc_formal_parameters(
-                SPAN,
-                FormalParameterKind::ArrowFormalParameters,
-                if let Some(span) = on_component_slot_value_span {
-                  {
-                    ast.vec1(ast.plain_formal_parameter(
+              FormalParameterKind::ArrowFormalParameters,
+              if let Some(span) = on_component_slot_value_span {
+                {
+                  ArenaVec::from_value_in(
+                    FormalParameter::new_plain(
                       SPAN,
-                      ast.binding_pattern_binding_identifier(
+                      BindingPattern::new_binding_identifier(
                         span,
                         span.source_text(context.source_text),
+                        ast,
                       ),
-                    ))
-                  }
-                } else {
-                  ast.vec()
-                },
-                NONE,
-              ),
-              NONE,
-              ast.function_body(
-                SPAN,
-                ast.vec(),
-                ast.vec1(ast.statement_expression(
-                  SPAN,
-                  gen_cache_node_list(&mut implicit_default_children, context),
-                )),
-              ),
-            )
-            .into(),
+                      ast,
+                    ),
+                    ast,
+                  )
+                }
+              } else {
+                ArenaVec::new_in(ast)
+              },
+              None,
+              ast,
+            ),
+            None,
+            (gen_cache_node_list(&mut implicit_default_children, context)).into(),
+            ast,
+          )
+          .into(),
+          ast,
         ),
         false,
+        ast,
       )
     }
   } else if !has_template_slots {
     // implicit default slot (on component)
-    slots_properties.push(
-      ast.object_property_kind_object_property(
+    slots_properties.push(ObjectPropertyKind::new_object_property(
+      SPAN,
+      PropertyKey::new_static_identifier(SPAN, "default", ast),
+      Expression::new_call_expression(
         SPAN,
-        PropertyKind::Init,
-        ast.property_key_static_identifier(SPAN, "default"),
-        ast.expression_call(
+        Expression::new_identifier(
           SPAN,
-          ast.expression_identifier(
-            SPAN,
-            ast.str(if is_fragment || is_for_component {
+          Str::from_str_in(
+            if is_fragment || is_for_component {
               ""
             } else {
               context.options.helper("_withCtx")
-            }),
+            },
+            ast,
           ),
-          NONE,
-          ast.vec1(
-            gen_getter(
-              gen_cache_node_list(&mut implicit_default_children, context),
-              ast,
-            )
-            .into(),
-          ),
-          false,
+          ast,
+        ),
+        None,
+        ArenaVec::from_value_in(
+          gen_getter(
+            gen_cache_node_list(&mut implicit_default_children, context),
+            ast,
+          )
+          .into(),
+          ast,
         ),
         false,
-        false,
-        false,
+        ast,
       ),
-    );
+      false,
+      ast,
+    ));
   } else if !implicit_default_children.is_empty() {
     // implicit default slot (mixed with named slots)
     if has_named_default_slot {
@@ -503,36 +507,35 @@ pub fn build_slots<'a>(
         implicit_default_children[0].span(),
       )
     } else {
-      slots_properties.push(
-        ast.object_property_kind_object_property(
+      slots_properties.push(ObjectPropertyKind::new_object_property(
+        SPAN,
+        PropertyKey::new_static_identifier(SPAN, "default", ast),
+        Expression::new_call_expression(
           SPAN,
-          PropertyKind::Init,
-          ast.property_key_static_identifier(SPAN, "default"),
-          ast.expression_call(
+          Expression::new_identifier(
             SPAN,
-            ast.expression_identifier(
-              SPAN,
-              if is_for_component {
-                ""
-              } else {
-                context.options.helper("_withCtx")
-              },
-            ),
-            NONE,
-            ast.vec1(
-              gen_getter(
-                gen_cache_node_list(&mut implicit_default_children, context),
-                ast,
-              )
-              .into(),
-            ),
-            false,
+            if is_for_component {
+              ""
+            } else {
+              context.options.helper("_withCtx")
+            },
+            ast,
+          ),
+          None,
+          ArenaVec::from_value_in(
+            gen_getter(
+              gen_cache_node_list(&mut implicit_default_children, context),
+              ast,
+            )
+            .into(),
+            ast,
           ),
           false,
-          false,
-          false,
+          ast,
         ),
-      );
+        false,
+        ast,
+      ));
     }
   }
 
@@ -548,16 +551,14 @@ pub fn build_slots<'a>(
   } else {
     SlotFlags::STABLE
   };
-  slots_properties.push(ast.object_property_kind_object_property(
+  slots_properties.push(ObjectPropertyKind::new_object_property(
     SPAN,
-    PropertyKind::Init,
-    ast.property_key_static_identifier(SPAN, "_"),
+    PropertyKey::new_static_identifier(SPAN, "_", ast),
     // 2 = compiled but dynamic = can skip normalization, but must run diff
     // 1 = compiled and static = can skip normalization AND diff as optimized
-    ast.expression_numeric_literal(SPAN, slot_flag as i32 as f64, None, NumberBase::Decimal),
+    Expression::new_numeric_literal(SPAN, slot_flag as i32 as f64, None, ast),
     false,
-    false,
-    false,
+    ast,
   ));
   // covert Fragment's object slots to array
   let mut slots = if is_fragment {
@@ -570,27 +571,45 @@ pub fn build_slots<'a>(
           && key.name == "default"
           && let Expression::CallExpression(exp) = &mut prop.value
           && let Some(Argument::ArrowFunctionExpression(value)) = exp.arguments.first_mut()
-          && let Some(Statement::ExpressionStatement(stmt)) = value.body.statements.get_mut(0)
+          && let Some(expr) = match &mut value.body {
+            ArrowFunctionBody::FunctionBody(body) => match body.statements.get_mut(0) {
+              Some(Statement::ExpressionStatement(stmt)) => {
+                Some(stmt.expression.take_in(&context.allocator))
+              }
+              _ => None,
+            },
+            body => body
+              .as_expression_mut()
+              .map(|expression| expression.take_in(&context.allocator)),
+          }
         {
-          Some(stmt.expression.take_in(context.allocator))
+          Some(expr)
         } else {
           None
         }
       })
       .unwrap()
   } else {
-    ast.expression_object(SPAN, slots_properties)
+    Expression::new_object_expression(SPAN, slots_properties, ast)
   };
   if !dynamic_slots.is_empty() {
-    slots = ast.expression_call(
+    slots = Expression::new_call_expression(
       SPAN,
-      ast.expression_identifier(SPAN, ast.str(context.options.helper("_createSlots"))),
-      NONE,
-      ast.vec_from_array([
-        slots.into(),
-        ast.expression_array(SPAN, dynamic_slots).into(),
-      ]),
+      Expression::new_identifier(
+        SPAN,
+        Str::from_str_in(context.options.helper("_createSlots"), ast),
+        ast,
+      ),
+      None,
+      ArenaVec::from_array_in(
+        [
+          slots.into(),
+          Expression::new_array_expression(SPAN, dynamic_slots, ast).into(),
+        ],
+        ast,
+      ),
       false,
+      ast,
     )
   }
 
@@ -603,39 +622,36 @@ fn build_dynamic_slot<'a>(
   index: Option<i32>,
   context: &TransformContext<'a>,
 ) -> Expression<'a> {
-  let ast = &context.ast;
-  let mut props = ast.vec_from_array([
-    ast.object_property_kind_object_property(
-      SPAN,
-      PropertyKind::Init,
-      ast.property_key_static_identifier(SPAN, "name"),
-      name,
-      false,
-      false,
-      false,
-    ),
-    ast.object_property_kind_object_property(
-      SPAN,
-      PropertyKind::Init,
-      ast.property_key_static_identifier(SPAN, "fn"),
-      _fn,
-      false,
-      false,
-      false,
-    ),
-  ]);
+  let ast = context.ast;
+  let mut props = ArenaVec::from_array_in(
+    [
+      ObjectPropertyKind::new_object_property(
+        SPAN,
+        PropertyKey::new_static_identifier(SPAN, "name", ast),
+        name,
+        false,
+        ast,
+      ),
+      ObjectPropertyKind::new_object_property(
+        SPAN,
+        PropertyKey::new_static_identifier(SPAN, "fn", ast),
+        _fn,
+        false,
+        ast,
+      ),
+    ],
+    ast,
+  );
   if let Some(index) = index {
-    props.push(ast.object_property_kind_object_property(
+    props.push(ObjectPropertyKind::new_object_property(
       SPAN,
-      PropertyKind::Init,
-      ast.property_key_static_identifier(SPAN, "key"),
-      ast.expression_string_literal(SPAN, ast.str(&index.to_string()), None),
+      PropertyKey::new_static_identifier(SPAN, "key", ast),
+      Expression::new_string_literal(SPAN, Str::from_str_in(&index.to_string(), ast), None, ast),
       false,
-      false,
-      false,
+      ast,
     ))
   }
-  ast.expression_object(SPAN, props)
+  Expression::new_object_expression(SPAN, props, ast)
 }
 
 /// Generates the children list of a slot function.

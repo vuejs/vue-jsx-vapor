@@ -1,14 +1,12 @@
+use oxc_allocator::{ArenaVec, TakeIn};
+use oxc_ast::ast::{
+  ConditionalExpression, Expression, JSXAttributeValue, JSXChild, JSXElement, ObjectProperty,
+  PropertyKey, Str,
+};
 use std::collections::HashMap;
 
 use napi::bindgen_prelude::Either3;
-use oxc_allocator::TakeIn;
-use oxc_ast::{
-  NONE,
-  ast::{
-    ConditionalExpression, Expression, JSXAttributeValue, JSXChild, JSXElement, NumberBase,
-    PropertyKind,
-  },
-};
+
 use oxc_span::{GetSpan, SPAN, Span};
 
 use crate::{
@@ -46,7 +44,7 @@ pub unsafe fn transform_v_if<'a>(
   }
   seen.insert(start);
 
-  let ast = &context.ast;
+  let ast = context.ast;
 
   let dir_name = dir.name.get_identifier().name;
   let missing_expression = dir.value.as_ref().is_none_or(|value| {
@@ -58,9 +56,10 @@ pub unsafe fn transform_v_if<'a>(
   });
   if dir_name != "v-else" && missing_expression {
     context.options.on_error.as_ref()(ErrorCodes::VIfNoExpression.message(), dir.span);
-    dir.value = Some(ast.jsx_attribute_value_expression_container(
+    dir.value = Some(JSXAttributeValue::new_expression_container(
       SPAN,
-      ast.expression_boolean_literal(SPAN, true).into(),
+      Expression::new_boolean_literal(SPAN, true, ast).into(),
+      ast,
     ));
   }
 
@@ -74,7 +73,7 @@ pub unsafe fn transform_v_if<'a>(
   if dir_name == "v-if" {
     fragment_span = Span::new(node_span.end, node_span.start + 1);
     *unsafe { &mut *context_node } = context.wrap_fragment(
-      Expression::JSXElement(unsafe { &mut *node }.take_in_box(context.allocator)),
+      Expression::JSXElement(unsafe { &mut *node }.take_in_box(&context.allocator)),
       fragment_span,
     );
     let branch = if let JSXChild::Fragment(node) = unsafe { &mut *context_node }
@@ -126,7 +125,7 @@ pub unsafe fn transform_v_if<'a>(
       && branch.condition.is_some()
     {
       *unsafe { &mut *context_node } = context.wrap_fragment(
-        Expression::JSXElement(unsafe { &mut *node }.take_in_box(context.allocator)),
+        Expression::JSXElement(unsafe { &mut *node }.take_in_box(&context.allocator)),
         Span::new(node_span.end, node_span.start),
       );
       let branch = if let JSXChild::Fragment(node) = unsafe { &mut *context_node }
@@ -189,24 +188,33 @@ fn create_codegen_node_for_branch<'a>(
   context: &'a TransformContext<'a>,
   codegen_map: &mut HashMap<Span, NodeTypes<'a>>,
 ) -> Expression<'a> {
-  let ast = &context.ast;
+  let ast = context.ast;
   if let Some(condition) = &mut branch.condition {
-    ast.expression_conditional(
+    Expression::new_conditional_expression(
       SPAN,
-      condition.take_in(context.allocator),
+      condition.take_in(&context.allocator),
       create_children_codegen_node(branch, key_index, codegen_map, context),
       // make sure to pass in asBlock: true so that the comment node call
       // closes the current block.
-      ast.expression_call(
+      Expression::new_call_expression(
         SPAN,
-        ast.expression_identifier(SPAN, ast.str(context.options.helper("_createCommentVNode"))),
-        NONE,
-        ast.vec_from_array([
-          ast.expression_string_literal(SPAN, "", None).into(),
-          ast.expression_boolean_literal(SPAN, true).into(),
-        ]),
+        Expression::new_identifier(
+          SPAN,
+          Str::from_str_in(context.options.helper("_createCommentVNode"), ast),
+          ast,
+        ),
+        None,
+        ArenaVec::from_array_in(
+          [
+            Expression::new_string_literal(SPAN, "", None, ast).into(),
+            Expression::new_boolean_literal(SPAN, true, ast).into(),
+          ],
+          ast,
+        ),
         false,
+        ast,
       ),
+      ast,
     )
   } else {
     create_children_codegen_node(branch, key_index, codegen_map, context)
@@ -219,15 +227,13 @@ pub fn create_children_codegen_node<'a>(
   codegen_map: &mut HashMap<Span, NodeTypes<'a>>,
   context: &'a TransformContext<'a>,
 ) -> Expression<'a> {
-  let ast = &context.ast;
-  let key_property = ast.object_property(
+  let ast = context.ast;
+  let key_property = ObjectProperty::new(
     SPAN,
-    PropertyKind::Init,
-    ast.property_key_static_identifier(SPAN, "key"),
-    ast.expression_numeric_literal(SPAN, key_index as f64, None, NumberBase::Decimal),
+    PropertyKey::new_static_identifier(SPAN, "key", ast),
+    Expression::new_numeric_literal(SPAN, key_index as f64, None, ast),
     false,
-    false,
-    false,
+    ast,
   );
   let span = unsafe { &*branch.node }.span();
   if let Some(codegen) = codegen_map.get_mut(&span) {
@@ -237,7 +243,10 @@ pub fn create_children_codegen_node<'a>(
     }
     inject_prop(codegen, key_property, context);
   }
-  let children = &mut ast.vec1(unsafe { &mut *branch.node }.take_in(context.allocator));
+  let children = &mut ArenaVec::from_value_in(
+    unsafe { &mut *branch.node }.take_in(&context.allocator),
+    ast,
+  );
   cache_static_children(None, children, context, codegen_map, NsContext::default());
   branch.node = children.first_mut().unwrap();
   match codegen_map.remove(&span).unwrap() {

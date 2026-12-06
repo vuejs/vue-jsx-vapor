@@ -1,3 +1,8 @@
+use oxc_allocator::ArenaVec;
+use oxc_ast::ast::{
+  Expression, JSXAttribute, JSXAttributeItem, JSXAttributeName, JSXAttributeValue, JSXChild,
+  JSXElement, Str,
+};
 use std::collections::HashMap;
 
 use common::{
@@ -8,13 +13,7 @@ use common::{
   options::TransformOptions,
   text::{decode_attr_value, escape_html, get_tag_name, resolve_jsx_text},
 };
-use oxc_ast::{
-  NONE,
-  ast::{
-    Expression, JSXAttribute, JSXAttributeItem, JSXAttributeName, JSXAttributeValue, JSXChild,
-    JSXElement, NumberBase,
-  },
-};
+
 use oxc_span::{GetSpan, SPAN, Span};
 use phf::phf_set;
 
@@ -179,21 +178,21 @@ fn stringify_current_chunk<'a>(
 
   // combine all currently eligible nodes into a single static vnode call
   let ast = context.ast;
-  let static_call = ast.expression_call(
+  let static_call = Expression::new_call_expression(
     SPAN,
-    ast.expression_identifier(SPAN, context.options.helper("_createStaticVNode")),
-    NONE,
-    ast.vec_from_array([
-      ast
-        .expression_string_literal(SPAN, ast.str(&content), None)
-        .into(),
-      // the 2nd argument indicates the number of DOM nodes this static vnode
-      // will insert / hydrate
-      ast
-        .expression_numeric_literal(SPAN, current_chunk.len() as f64, None, NumberBase::Decimal)
-        .into(),
-    ]),
+    Expression::new_identifier(SPAN, context.options.helper("_createStaticVNode"), ast),
+    None,
+    ArenaVec::from_array_in(
+      [
+        Expression::new_string_literal(SPAN, Str::from_str_in(&content, ast), None, ast).into(),
+        // the 2nd argument indicates the number of DOM nodes this static vnode
+        // will insert / hydrate
+        Expression::new_numeric_literal(SPAN, current_chunk.len() as f64, None, ast).into(),
+      ],
+      ast,
+    ),
     false,
+    ast,
   );
 
   let delete_count = current_chunk.len() - 1;
@@ -209,7 +208,7 @@ fn stringify_current_chunk<'a>(
     let head = &mut children[start];
     let span = head.span();
     codegen_map.remove(&span);
-    *head = ast.jsx_child_expression_container(span, static_call.into());
+    *head = JSXChild::new_expression_container(span, static_call.into(), ast);
   } else {
     // replace the first node's hoisted expression with the static vnode call
     static_chunks.insert(children[current_chunk[0]].span(), static_call);
@@ -381,7 +380,9 @@ fn stringify_element<'a>(
     out.push_str(attr_name(attr));
     if let Some(JSXAttributeValue::StringLiteral(value)) = &attr.value {
       out.push_str("=\"");
-      out.push_str(&escape_html(decode_attr_value(value.value.as_str())));
+      out.push_str(&escape_html(decode_attr_value(
+        value.value.as_str().unwrap_or_default(),
+      )));
       out.push('"');
     }
   }

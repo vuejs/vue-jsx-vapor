@@ -1,15 +1,14 @@
+use oxc_allocator::{ArenaBox, ArenaVec, GetAllocator, TakeIn};
+use oxc_ast::ast::{
+  Argument, ArrowFunctionBody, BindingPattern, Expression, FormalParameter, FormalParameterKind,
+  FormalParameters, FunctionBody, JSXChild, Statement, Str, StringLiteral, VariableDeclaration,
+  VariableDeclarationKind, VariableDeclarator,
+};
 use std::collections::HashMap;
 
 use common::text::{compact_hash_string, resolve_jsx_text, to_valid_asset_id};
 use napi::bindgen_prelude::Either3;
-use oxc_allocator::TakeIn;
-use oxc_ast::{
-  NONE,
-  ast::{
-    Argument, Expression, FormalParameterKind, JSXChild, NumberBase, Statement,
-    VariableDeclarationKind,
-  },
-};
+
 use oxc_span::{GetSpan, SPAN, Span};
 
 use crate::{
@@ -20,135 +19,172 @@ use crate::{
 impl<'a> TransformContext<'a> {
   // IR -> JS codegen
   pub fn generate(self) -> Expression<'a> {
-    let ast = &self.ast;
-    let mut statements = ast.vec();
+    let ast = self.ast;
+    let mut statements = ArenaVec::new_in(ast);
 
     if *self.cache_index.borrow() > 0 {
-      statements.push(Statement::VariableDeclaration(
-        ast.alloc_variable_declaration(
-          SPAN,
-          VariableDeclarationKind::Const,
-          ast.vec1(
-            ast.variable_declarator(
+      statements.push(Statement::VariableDeclaration(VariableDeclaration::boxed(
+        SPAN,
+        VariableDeclarationKind::Const,
+        ArenaVec::from_value_in(
+          VariableDeclarator::new(
+            SPAN,
+            BindingPattern::new_binding_identifier(SPAN, "_cache", ast),
+            None,
+            Some(Expression::new_call_expression(
               SPAN,
-              VariableDeclarationKind::Const,
-              ast.binding_pattern_binding_identifier(SPAN, "_cache"),
-              NONE,
-              Some(
-                ast.expression_call(
+              Expression::new_identifier(
+                SPAN,
+                Str::from_str_in(self.options.helper("_createVNodeCache"), ast),
+                ast,
+              ),
+              None,
+              ArenaVec::from_value_in(
+                Expression::new_string_literal(
                   SPAN,
-                  ast
-                    .expression_identifier(SPAN, ast.str(self.options.helper("_createVNodeCache"))),
-                  NONE,
-                  ast.vec1(
-                    ast
-                      .expression_string_literal(
-                        SPAN,
-                        ast.str(&compact_hash_string(&format!(
-                          "{}{}",
-                          self.options.filename,
-                          self.options.cache_index.borrow(),
-                        ))),
-                        None,
-                      )
-                      .into(),
+                  Str::from_str_in(
+                    &compact_hash_string(&format!(
+                      "{}{}",
+                      self.options.filename,
+                      self.options.cache_index.borrow(),
+                    )),
+                    ast,
                   ),
-                  false,
-                ),
+                  None,
+                  ast,
+                )
+                .into(),
+                ast,
               ),
               false,
-            ),
+              ast,
+            )),
+            false,
+            ast,
           ),
-          false,
+          ast,
         ),
-      ));
+        false,
+        ast,
+      )));
       *self.options.cache_index.borrow_mut() += 1;
     }
 
     if *self.has_slot.borrow() {
-      statements.push(Statement::VariableDeclaration(
-        ast.alloc_variable_declaration(
-          SPAN,
-          VariableDeclarationKind::Const,
-          ast.vec1(ast.variable_declarator(
+      statements.push(Statement::VariableDeclaration(VariableDeclaration::boxed(
+        SPAN,
+        VariableDeclarationKind::Const,
+        ArenaVec::from_value_in(
+          VariableDeclarator::new(
             SPAN,
-            VariableDeclarationKind::Const,
-            ast.binding_pattern_binding_identifier(SPAN, "_slots"),
-            NONE,
-            Some(ast.expression_call(
+            BindingPattern::new_binding_identifier(SPAN, "_slots", ast),
+            None,
+            Some(Expression::new_call_expression(
               SPAN,
-              ast.expression_identifier(SPAN, ast.str(self.options.helper("_useSlots"))),
-              NONE,
-              ast.vec(),
+              Expression::new_identifier(
+                SPAN,
+                Str::from_str_in(self.options.helper("_useSlots"), ast),
+                ast,
+              ),
+              None,
+              ArenaVec::new_in(ast),
               false,
+              ast,
             )),
             false,
-          )),
-          false,
+            ast,
+          ),
+          ast,
         ),
-      ))
+        false,
+        ast,
+      )))
     }
 
     for name in self.components.borrow_mut().drain(..) {
-      statements.push(Statement::VariableDeclaration(
-        ast.alloc_variable_declaration(
-          SPAN,
-          VariableDeclarationKind::Const,
-          ast.vec1(ast.variable_declarator(
+      statements.push(Statement::VariableDeclaration(VariableDeclaration::boxed(
+        SPAN,
+        VariableDeclarationKind::Const,
+        ArenaVec::from_value_in(
+          VariableDeclarator::new(
             SPAN,
-            VariableDeclarationKind::Const,
-            ast.binding_pattern_binding_identifier(
+            BindingPattern::new_binding_identifier(
               SPAN,
-              ast.str(&to_valid_asset_id(name, "component")),
+              Str::from_str_in(&to_valid_asset_id(name, "component"), ast),
+              ast,
             ),
-            NONE,
-            Some(ast.expression_call(
+            None,
+            Some(Expression::new_call_expression(
               SPAN,
-              ast.expression_identifier(SPAN, ast.str(self.options.helper("_resolveComponent1"))),
-              NONE,
-              ast.vec_from_array([Argument::StringLiteral(ast.alloc_string_literal(
+              Expression::new_identifier(
                 SPAN,
-                ast.str(name),
-                None,
-              ))]),
+                Str::from_str_in(self.options.helper("_resolveComponent1"), ast),
+                ast,
+              ),
+              None,
+              ArenaVec::from_array_in(
+                [Argument::StringLiteral(StringLiteral::boxed(
+                  SPAN,
+                  Str::from_str_in(name, ast),
+                  None,
+                  ast,
+                ))],
+                ast,
+              ),
               false,
+              ast,
             )),
             false,
-          )),
-          false,
+            ast,
+          ),
+          ast,
         ),
-      ));
+        false,
+        ast,
+      )));
     }
 
     for name in self.directives.borrow_mut().drain(..) {
-      statements.push(Statement::VariableDeclaration(
-        ast.alloc_variable_declaration(
-          SPAN,
-          VariableDeclarationKind::Const,
-          ast.vec1(ast.variable_declarator(
+      statements.push(Statement::VariableDeclaration(VariableDeclaration::boxed(
+        SPAN,
+        VariableDeclarationKind::Const,
+        ArenaVec::from_value_in(
+          VariableDeclarator::new(
             SPAN,
-            VariableDeclarationKind::Const,
-            ast.binding_pattern_binding_identifier(
+            BindingPattern::new_binding_identifier(
               SPAN,
-              ast.str(&to_valid_asset_id(name, "directive")),
+              Str::from_str_in(&to_valid_asset_id(name, "directive"), ast),
+              ast,
             ),
-            NONE,
-            Some(ast.expression_call(
+            None,
+            Some(Expression::new_call_expression(
               SPAN,
-              ast.expression_identifier(SPAN, ast.str(self.options.helper("_resolveDirective"))),
-              NONE,
-              ast.vec1(Argument::StringLiteral(ast.alloc_string_literal(
+              Expression::new_identifier(
                 SPAN,
-                ast.str(name),
-                None,
-              ))),
+                Str::from_str_in(self.options.helper("_resolveDirective"), ast),
+                ast,
+              ),
+              None,
+              ArenaVec::from_value_in(
+                Argument::StringLiteral(StringLiteral::boxed(
+                  SPAN,
+                  Str::from_str_in(name, ast),
+                  None,
+                  ast,
+                )),
+                ast,
+              ),
               false,
+              ast,
             )),
             false,
-          )),
-          false,
+            ast,
+          ),
+          ast,
         ),
-      ))
+        false,
+        ast,
+      )))
     }
 
     if let JSXChild::Fragment(node) = &mut *self.root_node.borrow_mut()
@@ -164,43 +200,58 @@ impl<'a> TransformContext<'a> {
         if statements.is_empty() && self.root_assign_name.is_none() {
           return exp;
         }
-        statements.push(ast.statement_return(SPAN, Some(exp)))
+        statements.push(Statement::new_return_statement(SPAN, Some(exp), ast))
       }
     }
 
-    ast.expression_call(
+    Expression::new_call_expression(
       SPAN,
-      ast.expression_parenthesized(
+      Expression::new_parenthesized_expression(
         SPAN,
-        ast.expression_arrow_function(
+        Expression::new_arrow_function_expression(
           SPAN,
           false,
-          false,
-          NONE,
-          ast.formal_parameters(
+          None,
+          FormalParameters::boxed(
             SPAN,
             FormalParameterKind::ArrowFormalParameters,
             if let Some(root_assign_name) = self.root_assign_name {
-              ast.vec1(ast.plain_formal_parameter(
-                SPAN,
-                ast.binding_pattern_binding_identifier(SPAN, root_assign_name),
-              ))
+              ArenaVec::from_value_in(
+                FormalParameter::new_plain(
+                  SPAN,
+                  BindingPattern::new_binding_identifier(SPAN, root_assign_name, ast),
+                  ast,
+                ),
+                ast,
+              )
             } else {
-              ast.vec()
+              ArenaVec::new_in(ast)
             },
-            NONE,
+            None,
+            ast,
           ),
-          NONE,
-          ast.function_body(SPAN, ast.vec(), statements),
+          None,
+          ArrowFunctionBody::FunctionBody(FunctionBody::boxed(
+            SPAN,
+            ArenaVec::new_in(ast),
+            statements,
+            ast,
+          )),
+          ast,
         ),
+        ast,
       ),
-      NONE,
+      None,
       if let Some(root_assign_name) = self.root_assign_name {
-        ast.vec1(ast.expression_identifier(SPAN, root_assign_name).into())
+        ArenaVec::from_value_in(
+          Expression::new_identifier(SPAN, root_assign_name, ast).into(),
+          ast,
+        )
       } else {
-        ast.vec()
+        ArenaVec::new_in(ast)
       },
       false,
+      ast,
     )
   }
 
@@ -209,22 +260,26 @@ impl<'a> TransformContext<'a> {
     children: VNodeCallChildren<'a>,
     codegen_map: &mut HashMap<Span, NodeTypes<'a>>,
   ) -> Expression<'a> {
-    let ast = &self.ast;
+    let ast = self.ast;
 
     match children {
       Either3::A(children) => self
         .gen_node(
-          unsafe { &mut *children }.take_in(ast.allocator),
+          unsafe { &mut *children }.take_in(&ast.allocator()),
           codegen_map,
         )
         .unwrap(),
-      Either3::B(children) => ast.expression_array(
+      Either3::B(children) => Expression::new_array_expression(
         SPAN,
-        ast.vec_from_iter(unsafe { &mut *children }.into_iter().filter_map(|child| {
-          self
-            .gen_node(child.take_in(self.allocator), codegen_map)
-            .map(|node| node.into())
-        })),
+        ArenaVec::from_iter_in(
+          unsafe { &mut *children }.into_iter().filter_map(|child| {
+            self
+              .gen_node(child.take_in(&self.allocator), codegen_map)
+              .map(|node| node.into())
+          }),
+          ast,
+        ),
+        ast,
       ),
       Either3::C(children) => children,
     }
@@ -235,7 +290,7 @@ impl<'a> TransformContext<'a> {
     node: JSXChild<'a>,
     codegen_map: &mut HashMap<Span, NodeTypes<'a>>,
   ) -> Option<Expression<'a>> {
-    let ast = &self.ast;
+    let ast = self.ast;
     if let Some(codegen) = codegen_map.remove(&node.span()) {
       Some(match codegen {
         NodeTypes::VNodeCall(codegen) => self.gen_vnode_call(codegen, codegen_map),
@@ -244,11 +299,14 @@ impl<'a> TransformContext<'a> {
       })
     } else {
       match node {
-        JSXChild::Text(node) => {
-          Some(ast.expression_string_literal(node.span, ast.str(&resolve_jsx_text(&node)), None))
-        }
+        JSXChild::Text(node) => Some(Expression::new_string_literal(
+          node.span,
+          Str::from_str_in(&resolve_jsx_text(&node), ast),
+          None,
+          ast,
+        )),
         JSXChild::ExpressionContainer(mut node) => {
-          Some(node.expression.to_expression_mut().take_in(self.allocator))
+          Some(node.expression.to_expression_mut().take_in(&self.allocator))
         }
         _ => None,
       }
@@ -260,7 +318,7 @@ impl<'a> TransformContext<'a> {
     node: VNodeCall<'a>,
     codegen_map: &mut HashMap<Span, NodeTypes<'a>>,
   ) -> Expression<'a> {
-    let ast = &self.ast;
+    let ast = self.ast;
     let VNodeCall {
       tag,
       props,
@@ -305,42 +363,42 @@ impl<'a> TransformContext<'a> {
         },
       )
     };
-    let mut result = ast.expression_call(
+    let mut result = Expression::new_call_expression(
       SPAN,
-      ast.expression_identifier(SPAN, ast.str(self.options.helper(call_helper))),
-      NONE,
-      ast.vec_from_iter(
+      Expression::new_identifier(
+        SPAN,
+        Str::from_str_in(self.options.helper(call_helper), ast),
+        ast,
+      ),
+      None,
+      ArenaVec::from_iter_in(
         [
           Some(
             if is_component {
-              ast.expression_identifier(SPAN, ast.str(tag))
+              Expression::new_identifier(SPAN, Str::from_str_in(tag, ast), ast)
             } else {
-              ast.expression_string_literal(SPAN, ast.str(tag), None)
+              Expression::new_string_literal(SPAN, Str::from_str_in(tag, ast), None, ast)
             }
             .into(),
           ),
           if let Some(props) = props {
             Some(props.into())
           } else if children.is_some() || patch_flag.is_some() || dynamic_props.is_some() {
-            Some(ast.expression_null_literal(SPAN).into())
+            Some(Expression::new_null_literal(SPAN, ast).into())
           } else {
             None
           },
           if let Some(children) = children {
             Some(self.gen_node_list(children, codegen_map).into())
           } else if patch_flag.is_some() || dynamic_props.is_some() {
-            Some(ast.expression_null_literal(SPAN).into())
+            Some(Expression::new_null_literal(SPAN, ast).into())
           } else {
             None
           },
           if let Some(patch_flag) = patch_flag {
-            Some(
-              ast
-                .expression_numeric_literal(SPAN, patch_flag as f64, None, NumberBase::Decimal)
-                .into(),
-            )
+            Some(Expression::new_numeric_literal(SPAN, patch_flag as f64, None, ast).into())
           } else if dynamic_props.is_some() {
-            Some(ast.expression_null_literal(SPAN).into())
+            Some(Expression::new_null_literal(SPAN, ast).into())
           } else {
             None
           },
@@ -348,42 +406,65 @@ impl<'a> TransformContext<'a> {
         ]
         .into_iter()
         .flatten(),
+        ast,
       ),
       false,
+      ast,
     );
     if is_block && self.options.optimize {
-      result = ast.expression_parenthesized(
+      result = Expression::new_parenthesized_expression(
         SPAN,
-        ast.expression_sequence(
+        Expression::new_sequence_expression(
           SPAN,
-          ast.vec_from_array([
-            ast.expression_call(
-              SPAN,
-              ast.expression_identifier(SPAN, ast.str(self.options.helper("_openBlock"))),
-              NONE,
-              if disable_tracking {
-                ast.vec1(ast.expression_boolean_literal(SPAN, true).into())
-              } else {
-                ast.vec()
-              },
-              false,
-            ),
-            result,
-          ]),
+          ArenaVec::from_array_in(
+            [
+              Expression::new_call_expression(
+                SPAN,
+                Expression::new_identifier(
+                  SPAN,
+                  Str::from_str_in(self.options.helper("_openBlock"), ast),
+                  ast,
+                ),
+                None,
+                if disable_tracking {
+                  ArenaVec::from_value_in(
+                    Expression::new_boolean_literal(SPAN, true, ast).into(),
+                    ast,
+                  )
+                } else {
+                  ArenaVec::new_in(ast)
+                },
+                false,
+                ast,
+              ),
+              result,
+            ],
+            ast,
+          ),
+          ast,
         ),
+        ast,
       )
     }
 
     if let Some(directives) = directives {
-      result = ast.expression_call(
+      result = Expression::new_call_expression(
         SPAN,
-        ast.expression_identifier(SPAN, ast.str(self.options.helper("_withDirectives"))),
-        NONE,
-        ast.vec_from_array([
-          result.into(),
-          Argument::ArrayExpression(ast.alloc(directives)),
-        ]),
+        Expression::new_identifier(
+          SPAN,
+          Str::from_str_in(self.options.helper("_withDirectives"), ast),
+          ast,
+        ),
+        None,
+        ArenaVec::from_array_in(
+          [
+            result.into(),
+            Argument::ArrayExpression(ArenaBox::new_in(directives, ast)),
+          ],
+          ast,
+        ),
         false,
+        ast,
       )
     }
 

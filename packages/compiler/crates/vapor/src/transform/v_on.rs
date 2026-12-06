@@ -1,3 +1,9 @@
+use oxc_allocator::ArenaVec;
+use oxc_ast::ast::{
+  ArrowFunctionBody, Expression, FormalParameterKind, FormalParameters, FunctionBody, JSXAttribute,
+  JSXAttributeItem, JSXAttributeName, JSXElement, StringLiteral,
+};
+use oxc_str::JSStr;
 use std::borrow::Cow;
 
 use common::{
@@ -6,12 +12,7 @@ use common::{
   error::ErrorCodes,
   expression::jsx_attribute_value_to_expression,
 };
-use oxc_ast::{
-  NONE,
-  ast::{
-    Expression, FormalParameterKind, JSXAttribute, JSXAttributeItem, JSXAttributeName, JSXElement,
-  },
-};
+
 use oxc_span::SPAN;
 
 use crate::{
@@ -90,31 +91,37 @@ pub fn transform_v_on<'a>(
     return None;
   }
 
-  let mut arg = ast.alloc_string_literal(name_loc, ast.str(&arg_value), None);
+  let mut event_name = arg_value;
 
   let exp = value
     .as_mut()
     .and_then(|value| jsx_attribute_value_to_expression(value, ast))
-    .unwrap_or(ast.expression_arrow_function(
+    .unwrap_or(Expression::new_arrow_function_expression(
       SPAN,
       false,
-      false,
-      NONE,
-      ast.formal_parameters(
+      None,
+      FormalParameters::boxed(
         SPAN,
         FormalParameterKind::ArrowFormalParameters,
-        ast.vec(),
-        NONE,
+        ArenaVec::new_in(ast),
+        None,
+        ast,
       ),
-      NONE,
-      ast.function_body(SPAN, ast.vec(), ast.vec()),
+      None,
+      ArrowFunctionBody::FunctionBody(FunctionBody::boxed(
+        SPAN,
+        ArenaVec::new_in(ast),
+        ArenaVec::new_in(ast),
+        ast,
+      )),
+      ast,
     ));
 
   let Modifiers {
     keys: mut key_modifiers,
     non_keys: non_key_modifiers,
     options: event_option_modifiers,
-  } = resolve_modifiers(&arg.value, modifiers);
+  } = resolve_modifiers(&event_name, modifiers);
 
   if delegate_modifier && (is_component || is_slot_outlet) {
     context.options.on_warn.as_ref()(
@@ -124,22 +131,22 @@ pub fn transform_v_on<'a>(
     );
   }
 
-  let is_static_click = arg.value == "click";
+  let is_static_click = event_name == "click";
 
   // normalize click.right and click.middle since they don't actually fire
   if non_key_modifiers.iter().any(|modifier| modifier == "right") && is_static_click {
-    arg.value = ast.str("contextmenu");
+    event_name = "contextmenu".to_string();
   } else if non_key_modifiers
     .iter()
     .any(|modifier| modifier == "middle")
     && is_static_click
   {
-    arg.value = ast.str("mouseup");
+    event_name = "mouseup".to_string();
   }
 
   // don't gen keys guard for non-keyboard events
   // if event name is dynamic, always wrap with keys guard
-  if !key_modifiers.is_empty() && !is_keyboard_event(&arg.value) {
+  if !key_modifiers.is_empty() && !is_keyboard_event(&event_name) {
     key_modifiers.clear();
   }
 
@@ -149,17 +156,17 @@ pub fn transform_v_on<'a>(
   // - no handlers for the same static event on this element that use .stop
   let delegate = if !delegate_modifier || is_component {
     false
-  } else if !is_delegated_event(&arg.value) {
+  } else if !is_delegated_event(&event_name) {
     context.options.on_warn.as_ref()(
       format!(
         ".delegate modifier is not supported on the \"{}\" event. The listener will be attached directly.",
-        arg.value
+        event_name
       ),
       name_loc,
     );
     false
   } else {
-    event_option_modifiers.is_empty() && !has_stop_handler_for_static_event(node, &arg.value)
+    event_option_modifiers.is_empty() && !has_stop_handler_for_static_event(node, &event_name)
   };
 
   let modifiers = Modifiers {
@@ -180,6 +187,8 @@ pub fn transform_v_on<'a>(
   // a native listener whose key may collide with a spread or a `v-on` object is
   // emitted as a prop too, so codegen can merge every handler of a key into one
   // entry like mergeProps instead of attaching a second native listener
+  let arg = StringLiteral::boxed(name_loc, JSStr::from_str_in(&event_name, ast), None, ast);
+
   if is_component || is_slot_outlet || directives.merges_listeners {
     return Some(DirectiveTransformResult {
       key: Expression::StringLiteral(arg),

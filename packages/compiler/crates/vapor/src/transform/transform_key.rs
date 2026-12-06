@@ -47,8 +47,8 @@ pub unsafe fn transform_key<'a>(
     unsafe { &mut *context_node },
     unsafe { &mut *block },
     Expression::JSXElement(oxc_allocator::Box::new_in(
-      node.take_in(context.allocator),
-      context.allocator,
+      node.take_in(&context.allocator),
+      &context.allocator,
     )),
     false,
     Some(parent_node),
@@ -59,7 +59,7 @@ pub unsafe fn transform_key<'a>(
     context_block.dynamic.operation =
       Some(Box::new(crate::ir::index::OperationNode::Key(KeyIRNode {
         id,
-        value: value.take_in(context.allocator),
+        value: value.take_in(&context.allocator),
         block,
         slot_root: false,
         anchor: None,
@@ -92,6 +92,6 @@ pub fn resolve_static_key<'a>(
       None
     }
   } else {
-    Some(ast.expression_boolean_literal(SPAN, true))
+    Some(Expression::new_boolean_literal(SPAN, true, ast))
   }
 }

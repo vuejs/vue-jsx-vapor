@@ -1,13 +1,11 @@
+use oxc_ast::ast::{
+  ArrayExpressionElement, Expression, JSXAttribute, JSXAttributeItem, JSXAttributeName,
+  JSXAttributeValue, JSXElement, Str,
+};
 use std::borrow::Cow;
 
-use oxc_allocator::TakeIn;
-use oxc_ast::{
-  AstBuilder,
-  ast::{
-    ArrayExpressionElement, Expression, JSXAttribute, JSXAttributeItem, JSXAttributeName,
-    JSXAttributeValue, JSXElement,
-  },
-};
+use oxc_allocator::{GetAllocator, TakeIn};
+use oxc_ast::builder::AstBuilder;
 use oxc_span::{SPAN, SourceType, Span};
 
 use crate::{
@@ -24,6 +22,14 @@ use crate::{
 pub struct DirectiveNode<'a> {
   pub exp: Option<Expression<'a>>,
   pub arg: Option<Expression<'a>>,
+  /// Whether [`Self::arg`] names a property statically (`v-model:foo`,
+  /// `v-slot:bar`) instead of being evaluated (`v-model:[foo]`).
+  ///
+  /// `PropertyKey` encodes this in the variant, but `arg` is kept as an
+  /// `Expression` for the transforms that only want the value, so the flag has to
+  /// travel alongside it. It cannot be recovered from the expression afterwards:
+  /// `v-model:"a-b"` and `v-model:["a-b"]` produce the very same node.
+  pub is_static: bool,
   pub modifiers: Vec<String>,
   pub span: Span,
 }
@@ -74,7 +80,7 @@ pub fn resolve_directive<'a>(
         && !is_namespace
       {
         is_static = element.is_literal();
-        arg = Some(element.take_in(ast.allocator));
+        arg = Some(element.take_in(&ast.allocator()));
       }
       if !arr.elements.is_empty()
         && let Some(Expression::ArrayExpression(element)) =
@@ -82,11 +88,11 @@ pub fn resolve_directive<'a>(
       {
         for modify in element.elements.iter() {
           if let Some(Expression::StringLiteral(modify)) = modify.as_expression() {
-            modifiers.push(modify.value.to_string());
+            modifiers.push(modify.value.as_str().unwrap_or_default().to_string());
           }
         }
       }
-      Some(value.take_in(ast.allocator))
+      Some(value.take_in(&ast.allocator()))
     } else {
       jsx_attribute_value_to_expression(value, ast)
     }
@@ -131,14 +137,20 @@ pub fn resolve_directive<'a>(
     && let JSXAttributeName::NamespacedName(_) = &node.name
   {
     arg = if is_static {
-      Some(ast.expression_string_literal(SPAN, ast.str(&arg_string), None))
+      Some(Expression::new_string_literal(
+        SPAN,
+        Str::from_str_in(&arg_string, ast),
+        None,
+        ast,
+      ))
     } else {
-      parse_expression(&arg_string, arg_span, ast.allocator, SourceType::jsx())
+      parse_expression(&arg_string, arg_span, ast.allocator(), SourceType::jsx())
     }
   };
 
   DirectiveNode {
     arg,
+    is_static,
     exp,
     modifiers,
     span: node.span,

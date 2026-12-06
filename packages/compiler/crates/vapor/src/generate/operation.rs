@@ -1,6 +1,7 @@
 use indexmap::IndexMap;
-use oxc_ast::NONE;
-use oxc_ast::ast::{Argument, NumberBase, Statement};
+use oxc_allocator::ArenaVec;
+use oxc_ast::ast::{Argument, Expression, IdentifierReference, NumericLiteral, Statement, Str};
+
 use oxc_span::SPAN;
 
 use crate::generate::CodegenContext;
@@ -158,34 +159,40 @@ pub fn gen_insertion_state<'a>(
   append_index: Option<i32>,
   context: &CodegenContext<'a>,
 ) -> Statement<'a> {
-  let ast = &context.ast;
-  ast.statement_expression(
+  let ast = context.ast;
+  Statement::new_expression_statement(
     SPAN,
-    ast.expression_call(
+    Expression::new_call_expression(
       SPAN,
-      ast.expression_identifier(SPAN, ast.str(context.options.helper("_setInsertionState"))),
-      NONE,
-      ast.vec_from_iter(
+      Expression::new_identifier(
+        SPAN,
+        Str::from_str_in(context.options.helper("_setInsertionState"), ast),
+        ast,
+      ),
+      None,
+      ArenaVec::from_iter_in(
         [
-          Some(Argument::Identifier(ast.alloc_identifier_reference(
+          Some(Argument::Identifier(IdentifierReference::boxed(
             SPAN,
-            ast.str(&format!("_n{}", parent)),
+            Str::from_str_in(&format!("_n{}", parent), ast),
+            ast,
           ))),
           // see setInsertionState() in runtime-vapor for the anchor/index
           // contract; the append index is omitted when 0
           if let Some(anchor) = anchor {
-            Some(Argument::Identifier(ast.alloc_identifier_reference(
+            Some(Argument::Identifier(IdentifierReference::boxed(
               SPAN,
-              ast.str(&format!("_n{anchor}")),
+              Str::from_str_in(&format!("_n{anchor}"), ast),
+              ast,
             )))
           } else if let Some(append_index) = append_index
             && append_index > 0
           {
-            Some(Argument::NumericLiteral(ast.alloc_numeric_literal(
+            Some(Argument::NumericLiteral(NumericLiteral::boxed(
               SPAN,
               append_index as f64,
               None,
-              NumberBase::Decimal,
+              ast,
             )))
           } else {
             None
@@ -193,8 +200,11 @@ pub fn gen_insertion_state<'a>(
         ]
         .into_iter()
         .flatten(),
+        ast,
       ),
       false,
+      ast,
     ),
+    ast,
   )
 }

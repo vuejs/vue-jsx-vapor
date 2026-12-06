@@ -1,9 +1,10 @@
 use common::text::get_text_like_value;
-use oxc_ast::NONE;
-use oxc_ast::ast::Argument;
-use oxc_ast::ast::Expression;
-use oxc_ast::ast::Statement;
-use oxc_ast::ast::VariableDeclarationKind;
+use oxc_allocator::ArenaVec;
+use oxc_ast::ast::{
+  Argument, BindingPattern, Expression, Statement, Str, VariableDeclaration,
+  VariableDeclarationKind, VariableDeclarator,
+};
+
 use oxc_span::SPAN;
 
 use crate::generate::CodegenContext;
@@ -15,36 +16,41 @@ use crate::ir::index::SetTextIRNode;
 use common::check::is_constant_node;
 
 pub fn gen_set_text<'a>(oper: SetTextIRNode<'a>, context: &'a CodegenContext<'a>) -> Statement<'a> {
-  let ast = &context.ast;
+  let ast = context.ast;
   let SetTextIRNode {
     element,
     values,
     generated,
     ..
   } = oper;
-  let mut arguments = ast.vec();
+  let mut arguments = ArenaVec::new_in(ast);
   arguments.push(
-    ast
-      .expression_identifier(
-        SPAN,
-        ast.str(&format!(
-          "{}{}",
-          if generated { "_x" } else { "_n" },
-          element
-        )),
-      )
-      .into(),
+    Expression::new_identifier(
+      SPAN,
+      Str::from_str_in(
+        &format!("{}{}", if generated { "_x" } else { "_n" }, element),
+        ast,
+      ),
+      ast,
+    )
+    .into(),
   );
   combine_values(&mut arguments, values, context, true, true);
-  ast.statement_expression(
+  Statement::new_expression_statement(
     SPAN,
-    ast.expression_call(
+    Expression::new_call_expression(
       SPAN,
-      ast.expression_identifier(SPAN, ast.str(context.options.helper("_setText"))),
-      NONE,
+      Expression::new_identifier(
+        SPAN,
+        Str::from_str_in(context.options.helper("_setText"), ast),
+        ast,
+      ),
+      None,
       arguments,
       false,
+      ast,
     ),
+    ast,
   )
 }
 
@@ -52,44 +58,55 @@ pub fn gen_get_text_child<'a>(
   oper: GetTextChildIRNode,
   context: &CodegenContext<'a>,
 ) -> Statement<'a> {
-  let ast = &context.ast;
+  let ast = context.ast;
 
-  Statement::VariableDeclaration(
-    ast.alloc_variable_declaration(
-      SPAN,
-      VariableDeclarationKind::Const,
-      ast.vec1(
-        ast.variable_declarator(
+  Statement::VariableDeclaration(VariableDeclaration::boxed(
+    SPAN,
+    VariableDeclarationKind::Const,
+    ArenaVec::from_value_in(
+      VariableDeclarator::new(
+        SPAN,
+        BindingPattern::new_binding_identifier(
           SPAN,
-          VariableDeclarationKind::Const,
-          ast.binding_pattern_binding_identifier(SPAN, ast.str(&format!("_x{}", oper.parent))),
-          NONE,
-          Some(
-            ast.expression_call(
+          Str::from_str_in(&format!("_x{}", oper.parent), ast),
+          ast,
+        ),
+        None,
+        Some(Expression::new_call_expression(
+          SPAN,
+          Expression::new_identifier(
+            SPAN,
+            Str::from_str_in(context.options.helper("_txt"), ast),
+            ast,
+          ),
+          None,
+          ArenaVec::from_value_in(
+            Expression::new_identifier(
               SPAN,
-              ast.expression_identifier(SPAN, ast.str(context.options.helper("_txt"))),
-              NONE,
-              ast.vec1(
-                ast
-                  .expression_identifier(SPAN, ast.str(&format!("_n{}", oper.parent)))
-                  .into(),
-              ),
-              false,
-            ),
+              Str::from_str_in(&format!("_n{}", oper.parent), ast),
+              ast,
+            )
+            .into(),
+            ast,
           ),
           false,
-        ),
+          ast,
+        )),
+        false,
+        ast,
       ),
-      false,
+      ast,
     ),
-  )
+    false,
+    ast,
+  ))
 }
 
 pub fn gen_set_nodes<'a>(
   oper: SetNodesIRNode<'a>,
   context: &'a CodegenContext<'a>,
 ) -> Statement<'a> {
-  let ast = &context.ast;
+  let ast = context.ast;
 
   let SetNodesIRNode {
     element,
@@ -99,30 +116,35 @@ pub fn gen_set_nodes<'a>(
     ..
   } = oper;
 
-  let mut arguments = ast.vec();
+  let mut arguments = ArenaVec::new_in(ast);
   arguments.push(
-    ast
-      .expression_identifier(
-        SPAN,
-        ast.str(&format!(
-          "{}{}",
-          if generated { "_x" } else { "_n" },
-          element
-        )),
-      )
-      .into(),
+    Expression::new_identifier(
+      SPAN,
+      Str::from_str_in(
+        &format!("{}{}", if generated { "_x" } else { "_n" }, element),
+        ast,
+      ),
+      ast,
+    )
+    .into(),
   );
   combine_values(&mut arguments, values, context, once, false);
 
-  ast.statement_expression(
+  Statement::new_expression_statement(
     SPAN,
-    ast.expression_call(
+    Expression::new_call_expression(
       SPAN,
-      ast.expression_identifier(SPAN, ast.str(context.options.helper("_setNodes"))),
-      NONE,
+      Expression::new_identifier(
+        SPAN,
+        Str::from_str_in(context.options.helper("_setNodes"), ast),
+        ast,
+      ),
+      None,
       arguments,
       false,
+      ast,
     ),
+    ast,
   )
 }
 
@@ -130,33 +152,46 @@ pub fn gen_create_nodes<'a>(
   oper: CreateNodesIRNode<'a>,
   context: &'a CodegenContext<'a>,
 ) -> Statement<'a> {
-  let ast = &context.ast;
+  let ast = context.ast;
 
   let CreateNodesIRNode {
     id, values, once, ..
   } = oper;
 
-  let mut arguments = ast.vec();
+  let mut arguments = ArenaVec::new_in(ast);
   combine_values(&mut arguments, values, context, once, false);
 
-  Statement::VariableDeclaration(ast.alloc_variable_declaration(
+  Statement::VariableDeclaration(VariableDeclaration::boxed(
     SPAN,
     VariableDeclarationKind::Const,
-    ast.vec1(ast.variable_declarator(
-      SPAN,
-      VariableDeclarationKind::Const,
-      ast.binding_pattern_binding_identifier(SPAN, ast.str(&format!("_n{id}"))),
-      NONE,
-      Some(ast.expression_call(
+    ArenaVec::from_value_in(
+      VariableDeclarator::new(
         SPAN,
-        ast.expression_identifier(SPAN, ast.str(context.options.helper("_createNodes"))),
-        NONE,
-        arguments,
+        BindingPattern::new_binding_identifier(
+          SPAN,
+          Str::from_str_in(&format!("_n{id}"), ast),
+          ast,
+        ),
+        None,
+        Some(Expression::new_call_expression(
+          SPAN,
+          Expression::new_identifier(
+            SPAN,
+            Str::from_str_in(context.options.helper("_createNodes"), ast),
+            ast,
+          ),
+          None,
+          arguments,
+          false,
+          ast,
+        )),
         false,
-      )),
-      false,
-    )),
+        ast,
+      ),
+      ast,
+    ),
     false,
+    ast,
   ))
 }
 
@@ -167,7 +202,7 @@ fn combine_values<'a>(
   once: bool,
   is_set_text: bool,
 ) {
-  let ast = &context.ast;
+  let ast = context.ast;
 
   for value in values {
     let should_wrap = !once
@@ -179,15 +214,19 @@ fn combine_values<'a>(
     if is_set_text && literal_expression_value.is_none() {
       // dynamic, wrap with toDisplayString
       arguments.push(
-        ast
-          .expression_call(
+        Expression::new_call_expression(
+          SPAN,
+          Expression::new_identifier(
             SPAN,
-            ast.expression_identifier(SPAN, ast.str(context.options.helper("_toDisplayString"))),
-            NONE,
-            ast.vec1(exp.into()),
-            false,
-          )
-          .into(),
+            Str::from_str_in(context.options.helper("_toDisplayString"), ast),
+            ast,
+          ),
+          None,
+          ArenaVec::from_value_in(exp.into(), ast),
+          false,
+          ast,
+        )
+        .into(),
       )
     } else {
       arguments.push(exp.into());

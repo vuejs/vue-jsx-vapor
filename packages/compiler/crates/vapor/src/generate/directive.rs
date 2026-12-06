@@ -1,8 +1,10 @@
-use oxc_ast::AstBuilder;
-use oxc_ast::NONE;
-use oxc_ast::ast::Expression;
-use oxc_ast::ast::Statement;
-use oxc_ast::ast::{Argument, ArrayExpressionElement, ObjectExpression, PropertyKind};
+use oxc_allocator::ArenaVec;
+use oxc_ast::ast::{
+  Argument, ArrayExpression, ArrayExpressionElement, Expression, IdentifierReference,
+  ObjectExpression, ObjectPropertyKind, PropertyKey, Statement, Str,
+};
+use oxc_ast::builder::AstBuilder;
+
 use oxc_span::SPAN;
 
 use indexmap::IndexMap;
@@ -21,13 +23,18 @@ use common::text::to_valid_asset_id;
  * effects at a v-once site has them run once like compiled ones do.
  */
 fn gen_once<'a>(call: Expression<'a>, context: &'a CodegenContext<'a>) -> Expression<'a> {
-  let ast = &context.ast;
-  ast.expression_call(
+  let ast = context.ast;
+  Expression::new_call_expression(
     SPAN,
-    ast.expression_identifier(SPAN, ast.str(context.options.helper("_withOnce"))),
-    NONE,
-    ast.vec1(gen_getter(call, ast).into()),
+    Expression::new_identifier(
+      SPAN,
+      Str::from_str_in(context.options.helper("_withOnce"), ast),
+      ast,
+    ),
+    None,
+    ArenaVec::from_value_in(gen_getter(call, ast).into(), ast),
     false,
+    ast,
   )
 }
 
@@ -35,6 +42,7 @@ pub fn gen_builtin_directive<'a>(
   oper: DirectiveIRNode<'a>,
   context: &'a CodegenContext<'a>,
 ) -> Option<Statement<'a>> {
+  let ast = context.ast;
   let once = oper.once;
   let call = if oper.name.as_ref() == "show" {
     gen_v_show(oper, context)
@@ -43,11 +51,11 @@ pub fn gen_builtin_directive<'a>(
   } else {
     return None;
   };
-  Some(
-    context
-      .ast
-      .statement_expression(SPAN, if once { gen_once(call, context) } else { call }),
-  )
+  Some(Statement::new_expression_statement(
+    SPAN,
+    if once { gen_once(call, context) } else { call },
+    ast,
+  ))
 }
 
 /**
@@ -68,22 +76,23 @@ fn gen_element_directives<'a>(
   mut opers: Vec<DirectiveIRNode<'a>>,
   context: &'a CodegenContext<'a>,
 ) -> Statement<'a> {
-  let ast = &context.ast;
+  let ast = context.ast;
   let element = opers[0].element;
   // All directives on the same element share the same once ambient; the first
   // one mirrors upstream's `opers[0].once`.
   let once = opers[0].once;
-  let mut directive_items = ast.vec();
+  let mut directive_items = ArenaVec::new_in(ast);
   for item in &mut opers {
     let name = &item.name;
     let asset = item.asset;
-    let directive_var = ast.alloc_identifier_reference(
+    let directive_var = IdentifierReference::boxed(
       SPAN,
       if asset {
-        ast.str(&to_valid_asset_id(name, "directive"))
+        Str::from_str_in(&to_valid_asset_id(name, "directive"), ast)
       } else {
-        ast.str(name)
+        Str::from_str_in(name, ast)
       },
+      ast,
     );
     let value = if let Some(exp) = item.dir.exp.take() {
       let expression = gen_expression(exp, context, None, false);
@@ -103,16 +112,16 @@ fn gen_element_directives<'a>(
     };
 
     directive_items.push(ArrayExpressionElement::ArrayExpression(
-      ast.alloc_array_expression(
+      ArrayExpression::boxed(
         SPAN,
-        ast.vec_from_iter(
+        ArenaVec::from_iter_in(
           [
             Some(ArrayExpressionElement::Identifier(directive_var)),
             if let Some(value) = value {
               Some(value.into())
             } else if argument.is_some() || modifiers.is_some() {
               Some(ArrayExpressionElement::Identifier(
-                ast.alloc_identifier_reference(SPAN, "void 0"),
+                IdentifierReference::boxed(SPAN, "void 0", ast),
               ))
             } else {
               None
@@ -121,7 +130,7 @@ fn gen_element_directives<'a>(
               Some(argument.into())
             } else if modifiers.is_some() {
               Some(ArrayExpressionElement::Identifier(
-                ast.alloc_identifier_reference(SPAN, "void 0"),
+                IdentifierReference::boxed(SPAN, "void 0", ast),
               ))
             } else {
               None
@@ -130,51 +139,62 @@ fn gen_element_directives<'a>(
           ]
           .into_iter()
           .flatten(),
+          ast,
         ),
+        ast,
       ),
     ));
   }
-  let directives = ast.alloc_array_expression(SPAN, directive_items);
-  let call = ast.expression_call(
+  let directives = ArrayExpression::boxed(SPAN, directive_items, ast);
+  let call = Expression::new_call_expression(
     SPAN,
-    ast.expression_identifier(
+    Expression::new_identifier(
       SPAN,
-      ast.str(context.options.helper("_withVaporDirectives")),
+      Str::from_str_in(context.options.helper("_withVaporDirectives"), ast),
+      ast,
     ),
-    NONE,
-    ast.vec_from_array([
-      Argument::Identifier(
-        ast.alloc_identifier_reference(SPAN, ast.str(&format!("_n{}", element))),
-      ),
-      Argument::ArrayExpression(directives),
-    ]),
+    None,
+    ArenaVec::from_array_in(
+      [
+        Argument::Identifier(IdentifierReference::boxed(
+          SPAN,
+          Str::from_str_in(&format!("_n{}", element), ast),
+          ast,
+        )),
+        Argument::ArrayExpression(directives),
+      ],
+      ast,
+    ),
     false,
+    ast,
   );
   let expression = if once { gen_once(call, context) } else { call };
-  ast.statement_expression(SPAN, expression)
+  Statement::new_expression_statement(SPAN, expression, ast)
 }
 
 pub fn gen_directive_modifiers<'a>(
   modifiers: Vec<String>,
   ast: &AstBuilder<'a>,
 ) -> oxc_allocator::Box<'a, ObjectExpression<'a>> {
-  ast.alloc_object_expression(
+  ObjectExpression::boxed(
     SPAN,
-    ast.vec_from_iter(modifiers.into_iter().map(|modifier| {
-      let modifier = if is_simple_identifier(&modifier) {
-        &modifier
-      } else {
-        &format!("\"{}\"", modifier)
-      };
-      ast.object_property_kind_object_property(
-        SPAN,
-        PropertyKind::Init,
-        ast.property_key_static_identifier(SPAN, ast.str(modifier)),
-        ast.expression_boolean_literal(SPAN, true),
-        false,
-        false,
-        false,
-      )
-    })),
+    ArenaVec::from_iter_in(
+      modifiers.into_iter().map(|modifier| {
+        let modifier = if is_simple_identifier(&modifier) {
+          &modifier
+        } else {
+          &format!("\"{}\"", modifier)
+        };
+        ObjectPropertyKind::new_object_property(
+          SPAN,
+          PropertyKey::new_static_identifier(SPAN, Str::from_str_in(modifier, ast), ast),
+          Expression::new_boolean_literal(SPAN, true, ast),
+          false,
+          ast,
+        )
+      }),
+      ast,
+    ),
+    ast,
   )
 }

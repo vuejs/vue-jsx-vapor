@@ -1,15 +1,14 @@
+use oxc_allocator::{ArenaVec, GetAllocator, TakeIn};
+use oxc_ast::ast::{
+  AssignmentOperator, AssignmentTarget, BindingPattern, Expression, FormalParameter,
+  FormalParameterKind, FormalParameters, IdentifierName, IdentifierReference, LogicalOperator,
+  MemberExpression, ObjectPropertyKind, PropertyKey, Str,
+};
 use std::borrow::Cow;
 
 use indexmap::IndexMap;
 use napi::bindgen_prelude::{Either, Either4};
-use oxc_allocator::TakeIn;
-use oxc_ast::{
-  NONE,
-  ast::{
-    AssignmentOperator, AssignmentTarget, Expression, FormalParameterKind, LogicalOperator,
-    ObjectPropertyKind, PropertyKind, Str,
-  },
-};
+
 use oxc_span::{GetSpan, SPAN};
 
 use crate::{
@@ -103,7 +102,7 @@ fn gen_static_slots<'a>(
   slot_declarations: &mut Vec<String>,
 ) -> Expression<'a> {
   let ast = context.ast;
-  let mut properties = ast.vec();
+  let mut properties = ArenaVec::new_in(ast);
   let context_block = context_block as *mut BlockIRNode;
   for name in slots.keys().cloned().collect::<Vec<_>>() {
     let oper = slots.shift_remove(&name).unwrap();
@@ -112,14 +111,12 @@ fn gen_static_slots<'a>(
     } else {
       &format!("\"{}\"", name)
     };
-    properties.push(ast.object_property_kind_object_property(
+    properties.push(ObjectPropertyKind::new_object_property(
       SPAN,
-      PropertyKind::Init,
-      ast.property_key_static_identifier(SPAN, ast.str(name)),
+      PropertyKey::new_static_identifier(SPAN, Str::from_str_in(name, ast), ast),
       gen_slot_block_with_props(oper, context, unsafe { &mut *context_block }, true),
       false,
-      false,
-      false,
+      ast,
     ))
   }
   if let Some(mut dynamic_slots) = dynamic_slots {
@@ -131,12 +128,11 @@ fn gen_static_slots<'a>(
       && prop.key.is_specific_id("default")
       && prop.value.is_function()
     {
-      return gen_expression(prop.value.take_in(ast.allocator), context, None, false);
+      return gen_expression(prop.value.take_in(&ast.allocator()), context, None, false);
     }
-    properties.push(ast.object_property_kind_object_property(
+    properties.push(ObjectPropertyKind::new_object_property(
       SPAN,
-      PropertyKind::Init,
-      ast.property_key_static_identifier(SPAN, ast.str("$")),
+      PropertyKey::new_static_identifier(SPAN, Str::new_const("$"), ast),
       gen_dynamic_slots(
         dynamic_slots,
         context,
@@ -144,11 +140,10 @@ fn gen_static_slots<'a>(
         slot_declarations,
       ),
       false,
-      false,
-      false,
+      ast,
     ));
   }
-  ast.expression_object(SPAN, properties)
+  Expression::new_object_expression(SPAN, properties, ast)
 }
 
 fn gen_dynamic_slots<'a>(
@@ -158,7 +153,7 @@ fn gen_dynamic_slots<'a>(
   slot_declarations: &mut Vec<String>,
 ) -> Expression<'a> {
   let ast = context.ast;
-  let mut elements = ast.vec();
+  let mut elements = ArenaVec::new_in(ast);
   let context_block = context_block as *mut BlockIRNode;
   for slot in slots {
     elements.push(match slot {
@@ -189,15 +184,17 @@ fn gen_dynamic_slots<'a>(
         let expression = gen_expression(slot.slots, context, None, false);
         if slot.dynamic {
           gen_getter(
-            ast.expression_call(
+            Expression::new_call_expression(
               SPAN,
-              ast.expression_identifier(
+              Expression::new_identifier(
                 SPAN,
-                ast.str(context.options.helper("_normalizeVaporSlots")),
+                Str::from_str_in(context.options.helper("_normalizeVaporSlots"), ast),
+                ast,
               ),
-              NONE,
-              ast.vec1(expression.into()),
+              None,
+              ArenaVec::from_value_in(expression.into(), ast),
               false,
+              ast,
             ),
             ast,
           )
@@ -208,7 +205,7 @@ fn gen_dynamic_slots<'a>(
       }
     })
   }
-  ast.expression_array(SPAN, elements)
+  Expression::new_array_expression(SPAN, elements, ast)
 }
 
 fn gen_dynamic_slot<'a>(
@@ -230,48 +227,53 @@ fn gen_basic_dynamic_slot<'a>(
   context_block: &'a mut BlockIRNode<'a>,
   slot_declarations: &mut Vec<String>,
 ) -> Expression<'a> {
-  let ast = &context.ast;
+  let ast = context.ast;
   let slot_name = context.next_slot_name();
   // Cache the function lazily in the component's scope, so a recomputing slot
   // list keeps handing the runtime the same function reference.
   slot_declarations.push(slot_name.clone());
-  ast.expression_object(
+  Expression::new_object_expression(
     SPAN,
-    ast.vec_from_array([
-      ast.object_property_kind_object_property(
-        SPAN,
-        PropertyKind::Init,
-        ast.property_key_static_identifier(SPAN, ast.str("name")),
-        gen_expression(slot.name, context, None, false),
-        false,
-        false,
-        false,
-      ),
-      ast.object_property_kind_object_property(
-        SPAN,
-        PropertyKind::Init,
-        ast.property_key_static_identifier(SPAN, ast.str("fn")),
-        ast.expression_logical(
+    ArenaVec::from_array_in(
+      [
+        ObjectPropertyKind::new_object_property(
           SPAN,
-          ast.expression_identifier(SPAN, ast.str(&slot_name)),
-          LogicalOperator::Or,
-          ast.expression_parenthesized(
-            SPAN,
-            ast.expression_assignment(
-              SPAN,
-              AssignmentOperator::Assign,
-              AssignmentTarget::AssignmentTargetIdentifier(
-                ast.alloc_identifier_reference(SPAN, ast.str(&slot_name)),
-              ),
-              gen_slot_block_with_props(slot._fn, context, context_block, false),
-            ),
-          ),
+          PropertyKey::new_static_identifier(SPAN, Str::new_const("name"), ast),
+          gen_expression(slot.name, context, None, false),
+          false,
+          ast,
         ),
-        false,
-        false,
-        false,
-      ),
-    ]),
+        ObjectPropertyKind::new_object_property(
+          SPAN,
+          PropertyKey::new_static_identifier(SPAN, Str::new_const("fn"), ast),
+          Expression::new_logical_expression(
+            SPAN,
+            Expression::new_identifier(SPAN, Str::from_str_in(&slot_name, ast), ast),
+            LogicalOperator::Or,
+            Expression::new_parenthesized_expression(
+              SPAN,
+              Expression::new_assignment_expression(
+                SPAN,
+                AssignmentOperator::Assign,
+                AssignmentTarget::AssignmentTargetIdentifier(IdentifierReference::boxed(
+                  SPAN,
+                  Str::from_str_in(&slot_name, ast),
+                  ast,
+                )),
+                gen_slot_block_with_props(slot._fn, context, context_block, false),
+                ast,
+              ),
+              ast,
+            ),
+            ast,
+          ),
+          false,
+          ast,
+        ),
+      ],
+      ast,
+    ),
+    ast,
   )
 }
 
@@ -280,7 +282,7 @@ fn gen_loop_slot<'a>(
   context: &'a CodegenContext<'a>,
   context_block: &'a mut BlockIRNode<'a>,
 ) -> Expression<'a> {
-  let ast = &context.ast;
+  let ast = context.ast;
   let IRSlotDynamicBasic {
     name,
     _fn,
@@ -311,84 +313,90 @@ fn gen_loop_slot<'a>(
   let item_var = format!("_for_item{depth}");
   let mut id_map = context.parse_value_destructure(
     value.as_mut(),
-    ast
-      .member_expression_static(
-        SPAN,
-        ast.expression_identifier(SPAN, ast.str(&item_var)),
-        ast.identifier_name(SPAN, "value"),
-        false,
-      )
-      .into(),
+    MemberExpression::new_static_member_expression(
+      SPAN,
+      Expression::new_identifier(SPAN, Str::from_str_in(&item_var, ast), ast),
+      IdentifierName::new(SPAN, "value", ast),
+      false,
+      ast,
+    )
+    .into(),
   );
   // createForSlots reads this callback's arity to decide which refs to create.
-  let mut render_params = ast.vec1(ast.plain_formal_parameter(
-    SPAN,
-    ast.binding_pattern_binding_identifier(SPAN, ast.str(&item_var)),
-  ));
+  let mut render_params = ArenaVec::from_value_in(
+    FormalParameter::new_plain(
+      SPAN,
+      BindingPattern::new_binding_identifier(SPAN, Str::from_str_in(&item_var, ast), ast),
+      ast,
+    ),
+    ast,
+  );
   if key.is_some() {
     let key_var = format!("_for_key{depth}");
     id_map.extend(
       context.parse_value_destructure(
         key.as_mut(),
-        ast
-          .member_expression_static(
-            SPAN,
-            ast.expression_identifier(SPAN, ast.str(&key_var)),
-            ast.identifier_name(SPAN, "value"),
-            false,
-          )
-          .into(),
+        MemberExpression::new_static_member_expression(
+          SPAN,
+          Expression::new_identifier(SPAN, Str::from_str_in(&key_var, ast), ast),
+          IdentifierName::new(SPAN, "value", ast),
+          false,
+          ast,
+        )
+        .into(),
       ),
     );
-    render_params.push(ast.plain_formal_parameter(
+    render_params.push(FormalParameter::new_plain(
       SPAN,
-      ast.binding_pattern_binding_identifier(SPAN, ast.str(&key_var)),
+      BindingPattern::new_binding_identifier(SPAN, Str::from_str_in(&key_var, ast), ast),
+      ast,
     ));
   } else if raw_index.is_some() {
-    render_params
-      .push(ast.plain_formal_parameter(SPAN, ast.binding_pattern_binding_identifier(SPAN, "_")));
+    render_params.push(FormalParameter::new_plain(
+      SPAN,
+      BindingPattern::new_binding_identifier(SPAN, "_", ast),
+      ast,
+    ));
   }
   if index.is_some() {
     let index_var = format!("_for_index{depth}");
     id_map.extend(
       context.parse_value_destructure(
         index.as_mut(),
-        ast
-          .member_expression_static(
-            SPAN,
-            ast.expression_identifier(SPAN, ast.str(&index_var)),
-            ast.identifier_name(SPAN, "value"),
-            false,
-          )
-          .into(),
+        MemberExpression::new_static_member_expression(
+          SPAN,
+          Expression::new_identifier(SPAN, Str::from_str_in(&index_var, ast), ast),
+          IdentifierName::new(SPAN, "value", ast),
+          false,
+          ast,
+        )
+        .into(),
       ),
     );
-    render_params.push(ast.plain_formal_parameter(
+    render_params.push(FormalParameter::new_plain(
       SPAN,
-      ast.binding_pattern_binding_identifier(SPAN, ast.str(&index_var)),
+      BindingPattern::new_binding_identifier(SPAN, Str::from_str_in(&index_var, ast), ast),
+      ast,
     ));
   }
   let render_slot = context.with_id(
     || gen_slot_block_with_props(_fn, context, context_block, false),
     id_map,
   );
-  let render_slot = ast.expression_arrow_function(
+  let render_slot = Expression::new_arrow_function_expression(
     SPAN,
-    true,
     false,
-    NONE,
-    ast.formal_parameters(
+    None,
+    FormalParameters::boxed(
       SPAN,
       FormalParameterKind::ArrowFormalParameters,
       render_params,
-      NONE,
+      None,
+      ast,
     ),
-    NONE,
-    ast.function_body(
-      SPAN,
-      ast.vec(),
-      ast.vec1(ast.statement_expression(SPAN, render_slot)),
-    ),
+    None,
+    (render_slot).into(),
+    ast,
   );
   exit_scope();
 
@@ -400,35 +408,45 @@ fn gen_loop_slot<'a>(
                           index: Option<&mut Expression<'a>>| {
     let mut id_map = context.parse_value_destructure(
       value,
-      ast.expression_identifier(SPAN, ast.str(&raw_item_var)),
-    );
-    id_map.extend(
-      context.parse_value_destructure(key, ast.expression_identifier(SPAN, ast.str(&raw_key_var))),
+      Expression::new_identifier(SPAN, Str::from_str_in(&raw_item_var, ast), ast),
     );
     id_map.extend(context.parse_value_destructure(
+      key,
+      Expression::new_identifier(SPAN, Str::from_str_in(&raw_key_var, ast), ast),
+    ));
+    id_map.extend(context.parse_value_destructure(
       index,
-      ast.expression_identifier(SPAN, ast.str(&raw_index_var)),
+      Expression::new_identifier(SPAN, Str::from_str_in(&raw_index_var, ast), ast),
     ));
     id_map
   };
   let raw_params = || {
-    let mut params = ast.vec1(ast.plain_formal_parameter(
-      SPAN,
-      ast.binding_pattern_binding_identifier(SPAN, ast.str(&raw_item_var)),
-    ));
-    if raw_key.is_some() {
-      params.push(ast.plain_formal_parameter(
+    let mut params = ArenaVec::from_value_in(
+      FormalParameter::new_plain(
         SPAN,
-        ast.binding_pattern_binding_identifier(SPAN, ast.str(&raw_key_var)),
+        BindingPattern::new_binding_identifier(SPAN, Str::from_str_in(&raw_item_var, ast), ast),
+        ast,
+      ),
+      ast,
+    );
+    if raw_key.is_some() {
+      params.push(FormalParameter::new_plain(
+        SPAN,
+        BindingPattern::new_binding_identifier(SPAN, Str::from_str_in(&raw_key_var, ast), ast),
+        ast,
       ));
     } else if raw_index.is_some() {
-      params
-        .push(ast.plain_formal_parameter(SPAN, ast.binding_pattern_binding_identifier(SPAN, "_")));
+      params.push(FormalParameter::new_plain(
+        SPAN,
+        BindingPattern::new_binding_identifier(SPAN, "_", ast),
+        ast,
+      ));
     }
     if raw_index.is_some() {
-      params.push(ast.plain_formal_parameter(
+      params.push(FormalParameter::new_plain(
         SPAN,
-        ast.binding_pattern_binding_identifier(SPAN, ast.str(&raw_index_var)),
+        BindingPattern::new_binding_identifier(SPAN, Str::from_str_in(&raw_index_var, ast), ast),
+        ast,
       ));
     }
     params
@@ -437,54 +455,52 @@ fn gen_loop_slot<'a>(
     || gen_expression(name, context, None, false),
     build_raw_id_map(value.as_mut(), key.as_mut(), index.as_mut()),
   );
-  let get_name = ast.expression_arrow_function(
+  let get_name = Expression::new_arrow_function_expression(
     SPAN,
-    true,
     false,
-    NONE,
-    ast.formal_parameters(
+    None,
+    FormalParameters::boxed(
       SPAN,
       FormalParameterKind::ArrowFormalParameters,
       raw_params(),
-      NONE,
+      None,
+      ast,
     ),
-    NONE,
-    ast.function_body(
-      SPAN,
-      ast.vec(),
-      ast.vec1(ast.statement_expression(SPAN, name)),
-    ),
+    None,
+    (name).into(),
+    ast,
   );
   let get_key = key_prop.map(|key_prop| {
     let key_prop = context.with_id(
       || gen_expression(key_prop, context, None, false),
       build_raw_id_map(value.as_mut(), key.as_mut(), index.as_mut()),
     );
-    ast.expression_arrow_function(
+    Expression::new_arrow_function_expression(
       SPAN,
-      true,
       false,
-      NONE,
-      ast.formal_parameters(
+      None,
+      FormalParameters::boxed(
         SPAN,
         FormalParameterKind::ArrowFormalParameters,
         raw_params(),
-        NONE,
+        None,
+        ast,
       ),
-      NONE,
-      ast.function_body(
-        SPAN,
-        ast.vec(),
-        ast.vec1(ast.statement_expression(SPAN, key_prop)),
-      ),
+      None,
+      (key_prop).into(),
+      ast,
     )
   });
 
-  ast.expression_call(
+  Expression::new_call_expression(
     SPAN,
-    ast.expression_identifier(SPAN, ast.str(context.options.helper("_createForSlots"))),
-    NONE,
-    ast.vec_from_iter(
+    Expression::new_identifier(
+      SPAN,
+      Str::from_str_in(context.options.helper("_createForSlots"), ast),
+      ast,
+    ),
+    None,
+    ArenaVec::from_iter_in(
       [
         Some(source.into()),
         Some(render_slot.into()),
@@ -493,8 +509,10 @@ fn gen_loop_slot<'a>(
       ]
       .into_iter()
       .flatten(),
+      ast,
     ),
     false,
+    ast,
   )
 }
 
@@ -505,7 +523,7 @@ fn gen_conditional_slot<'a>(
   with_function: bool,
   slot_declarations: &mut Vec<String>,
 ) -> Expression<'a> {
-  let ast = &context.ast;
+  let ast = context.ast;
   let IRSlotDynamicConditional {
     condition,
     positive,
@@ -514,7 +532,7 @@ fn gen_conditional_slot<'a>(
   } = slot;
   let context_block = context_block as *mut BlockIRNode;
 
-  let expression = ast.expression_conditional(
+  let expression = Expression::new_conditional_expression(
     SPAN,
     gen_expression(condition, context, None, false),
     gen_dynamic_slot(
@@ -540,8 +558,9 @@ fn gen_conditional_slot<'a>(
         ),
       }
     } else {
-      ast.expression_identifier(SPAN, "undefined")
+      Expression::new_identifier(SPAN, "undefined", ast)
     },
+    ast,
   );
 
   if with_function {
@@ -594,12 +613,10 @@ fn gen_slot_block_with_props<'a>(
   let ast = context.ast;
   let id_map = context.parse_value_destructure(
     props_ast,
-    context
-      .ast
-      .expression_identifier(SPAN, ast.str(&props_name)),
+    Expression::new_identifier(SPAN, Str::from_str_in(&props_name, ast), ast),
   );
 
-  let ast = &context.ast;
+  let ast = context.ast;
   let has_stable_root = mark_slot_root_operations(&mut oper, context);
   let exit_slot_block = context.enter_slot_block();
   let mut block_fn = context.with_id(
@@ -609,12 +626,20 @@ fn gen_slot_block_with_props<'a>(
         context,
         context_block,
         if props_name.is_empty() {
-          ast.vec()
+          ArenaVec::new_in(ast)
         } else {
-          ast.vec1(ast.plain_formal_parameter(
-            SPAN,
-            ast.binding_pattern_binding_identifier(props_loc, ast.str(&props_name)),
-          ))
+          ArenaVec::from_value_in(
+            FormalParameter::new_plain(
+              SPAN,
+              BindingPattern::new_binding_identifier(
+                props_loc,
+                Str::from_str_in(&props_name, ast),
+                ast,
+              ),
+              ast,
+            ),
+            ast,
+          )
         },
       )
     },
@@ -622,33 +647,42 @@ fn gen_slot_block_with_props<'a>(
   );
   // Dynamic slot sources keep rawSlots.$, so runtime stays conservative.
   if emit_non_stable_flag && !has_stable_root {
-    block_fn = ast.expression_call(
+    block_fn = Expression::new_call_expression(
       SPAN,
-      ast.expression_identifier(SPAN, ast.str(context.options.helper("_extend"))),
-      NONE,
-      ast.vec_from_array([
-        block_fn.into(),
-        ast
-          .expression_object(
+      Expression::new_identifier(
+        SPAN,
+        Str::from_str_in(context.options.helper("_extend"), ast),
+        ast,
+      ),
+      None,
+      ArenaVec::from_array_in(
+        [
+          block_fn.into(),
+          Expression::new_object_expression(
             SPAN,
-            ast.vec1(ast.object_property_kind_object_property(
-              SPAN,
-              PropertyKind::Init,
-              ast.property_key_static_identifier(SPAN, "_"),
-              ast.expression_numeric_literal(
+            ArenaVec::from_value_in(
+              ObjectPropertyKind::new_object_property(
                 SPAN,
-                VaporSlotStability::NonStable as i32 as f64,
-                None,
-                oxc_ast::ast::NumberBase::Decimal,
+                PropertyKey::new_static_identifier(SPAN, "_", ast),
+                Expression::new_numeric_literal(
+                  SPAN,
+                  VaporSlotStability::NonStable as i32 as f64,
+                  None,
+                  ast,
+                ),
+                false,
+                ast,
               ),
-              false,
-              false,
-              false,
-            )),
+              ast,
+            ),
+            ast,
           )
           .into(),
-      ]),
+        ],
+        ast,
+      ),
       false,
+      ast,
     )
   }
   exit_slot_block();

@@ -1,5 +1,5 @@
 use common::{error::ErrorCodes, text::is_empty_text};
-use oxc_ast::ast::{JSXAttribute, JSXAttributeValue, JSXElement, PropertyKind};
+use oxc_ast::ast::{JSXAttribute, JSXAttributeValue, JSXElement, ObjectPropertyKind, PropertyKey};
 use oxc_span::{GetSpan, SPAN};
 
 use crate::transform::{DirectiveTransformResult, TransformContext};
@@ -34,16 +34,14 @@ pub fn transform_v_html<'a>(
     return None;
   }
 
-  let ast = &context.ast;
+  let ast = context.ast;
   Some(DirectiveTransformResult {
-    props: vec![ast.object_property_kind_object_property(
+    props: vec![ObjectPropertyKind::new_object_property(
       SPAN,
-      PropertyKind::Init,
-      ast.property_key_static_identifier(dir.span(), "innerHTML"),
+      PropertyKey::new_static_identifier(dir.span(), "innerHTML", ast),
       exp,
       false,
-      false,
-      false,
+      ast,
     )],
     runtime: None,
     has_jsx,

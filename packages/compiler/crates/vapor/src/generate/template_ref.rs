@@ -1,5 +1,6 @@
-use oxc_ast::NONE;
-use oxc_ast::ast::Statement;
+use oxc_allocator::ArenaVec;
+use oxc_ast::ast::{Expression, Statement, Str};
+
 use oxc_span::SPAN;
 
 use crate::generate::CodegenContext;
@@ -10,7 +11,7 @@ pub fn gen_set_template_ref<'a>(
   oper: SetTemplateRefIRNode<'a>,
   context: &'a CodegenContext<'a>,
 ) -> Statement<'a> {
-  let ast = &context.ast;
+  let ast = context.ast;
 
   let SetTemplateRefIRNode {
     element,
@@ -19,26 +20,26 @@ pub fn gen_set_template_ref<'a>(
     ..
   } = oper;
 
-  let mut arguments = ast.vec();
+  let mut arguments = ArenaVec::new_in(ast);
   arguments.push(
-    ast
-      .expression_identifier(SPAN, ast.str(&format!("_n{element}")))
-      .into(),
+    Expression::new_identifier(SPAN, Str::from_str_in(&format!("_n{element}"), ast), ast).into(),
   );
   arguments.push(gen_expression(value, context, None, false).into());
 
   if ref_for {
-    arguments.push(ast.expression_boolean_literal(SPAN, true).into());
+    arguments.push(Expression::new_boolean_literal(SPAN, true, ast).into());
   }
 
-  ast.statement_expression(
+  Statement::new_expression_statement(
     SPAN,
-    ast.expression_call(
+    Expression::new_call_expression(
       SPAN,
-      ast.expression_identifier(SPAN, ast.str("_setTemplateRef")), // will be generated in root scope
-      NONE,
+      Expression::new_identifier(SPAN, Str::new_const("_setTemplateRef"), ast), // will be generated in root scope
+      None,
       arguments,
       false,
+      ast,
     ),
+    ast,
   )
 }

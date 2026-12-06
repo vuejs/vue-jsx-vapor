@@ -1,8 +1,9 @@
+use oxc_ast::ast::{Expression, JSXChild, JSXElement, Str};
 use std::mem;
 
 use indexmap::IndexMap;
 use napi::{Either, bindgen_prelude::Either4};
-use oxc_ast::ast::{Expression, JSXChild, JSXElement};
+
 use oxc_span::SPAN;
 
 use crate::{
@@ -167,13 +168,13 @@ fn transform_template_slot<'a>(
   Box::new(move || {
     let slots = &mut unsafe { &mut *_context_block }.slots;
     let block = exit_block();
-    let name = arg.unwrap_or(ast.expression_string_literal(SPAN, "default", None));
+    let name = arg.unwrap_or(Expression::new_string_literal(SPAN, "default", None, ast));
     if v_if_dir.as_ref().is_none_or(|v_if| v_if.exp.is_none())
       && v_else_dir.is_none()
       && for_parse_result.is_none()
     {
       let slot_name = if let Expression::StringLiteral(arg) = &name {
-        arg.value.as_str()
+        arg.value.as_str().unwrap_or_default()
       } else {
         "default"
       };
@@ -251,7 +252,7 @@ fn register_slot<'a>(
   slots: &mut Vec<IRSlots<'a>>,
   name: Option<Expression<'a>>,
   block: BlockIRNode<'a>,
-  context: &TransformContext<'a>,
+  _context: &TransformContext<'a>,
 ) {
   let is_static = if let Some(name) = &name {
     matches!(name, Expression::StringLiteral(_))
@@ -272,9 +273,12 @@ fn register_slot<'a>(
     if let Some(Either4::A(slot)) = slots.last_mut() {
       slot.slots.insert(
         if let Some(Expression::StringLiteral(name)) = &name {
-          name.value
+          name
+            .value
+            .as_arena_str()
+            .unwrap_or_else(|| Str::new_const("default"))
         } else {
-          context.ast.str("default")
+          Str::new_const("default")
         },
         block,
       );

@@ -8,8 +8,7 @@ use common::{
 };
 use napi::{Either, bindgen_prelude::Either3};
 use oxc_ast::ast::{
-  Expression, JSXAttributeItem, JSXAttributeValue, JSXChild, JSXElement, NumberBase,
-  ObjectPropertyKind,
+  Expression, JSXAttributeItem, JSXAttributeValue, JSXChild, JSXElement, ObjectPropertyKind,
 };
 use oxc_span::{GetSpan, SPAN, Span};
 
@@ -101,15 +100,13 @@ pub fn cache_static_children<'a>(
           && !codegen.arguments.is_empty()
         {
           codegen.arguments.push(
-            context
-              .ast
-              .expression_numeric_literal(
-                SPAN,
-                PatchFlags::Cached as i32 as f64,
-                None,
-                NumberBase::Decimal,
-              )
-              .into(),
+            Expression::new_numeric_literal(
+              SPAN,
+              PatchFlags::Cached as i32 as f64,
+              None,
+              context.ast,
+            )
+            .into(),
           );
         }
         to_cache.push(child_span);
@@ -409,7 +406,9 @@ fn get_generated_props_constant_type<'a>(
             return_type = value_type
           }
         }
-        ObjectPropertyKind::SpreadProperty(_) => return ConstantTypes::NotConstant,
+        ObjectPropertyKind::SpreadProperty(_) | ObjectPropertyKind::MethodProperty(_) => {
+          return ConstantTypes::NotConstant;
+        }
       }
     }
   }

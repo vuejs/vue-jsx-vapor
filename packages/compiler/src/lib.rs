@@ -147,7 +147,7 @@ pub fn _transform(env: Env, source: String, options: Option<CompilerOptions>) ->
   }
 }
 
-pub fn transform<'a>(source: &'a str, options: Option<TransformOptions<'a>>) -> CodegenReturn {
+pub fn transform<'a>(source: &'a str, options: Option<TransformOptions<'a>>) -> CodegenReturn<'a> {
   use oxc_codegen::CodegenOptions;
   let options = options.unwrap_or_default();
   *options.source_text.borrow_mut() = source;
@@ -168,16 +168,17 @@ pub fn transform<'a>(source: &'a str, options: Option<TransformOptions<'a>>) -> 
     *options.source_type.borrow(),
   )
   .parse();
-  for error in &parser_return.errors {
+  for error in &parser_return.diagnostics {
     options.on_error.as_ref()(error.message.to_string(), diagnostic_span(error));
   }
   let mut program = parser_return.program;
-  if !parser_return.panicked {
+  if !parser_return.fatal_error {
     let program_ptr = &program as *const _;
     let semantic_return = SemanticBuilder::new()
+      .with_build_nodes(true)
       .with_check_syntax_error(true)
       .build(unsafe { &*program_ptr });
-    for error in &semantic_return.errors {
+    for error in &semantic_return.diagnostics {
       options.on_error.as_ref()(error.message.to_string(), diagnostic_span(error));
     }
     *options.semantic.borrow_mut() = semantic_return.semantic;
@@ -198,8 +199,7 @@ pub fn transform<'a>(source: &'a str, options: Option<TransformOptions<'a>>) -> 
 fn diagnostic_span(diagnostic: &OxcDiagnostic) -> Span {
   diagnostic
     .labels
-    .as_ref()
-    .and_then(|labels| labels.first())
+    .first()
     .map(|label| Span::new(label.offset() as u32, (label.offset() + label.len()) as u32))
     .unwrap_or_default()
 }

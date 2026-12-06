@@ -1,8 +1,8 @@
-use oxc_allocator::FromIn;
 use oxc_ast::ast::{
-  AssignmentTargetMaybeDefault, AssignmentTargetProperty, AssignmentTargetPropertyProperty,
-  Expression, IdentifierName, PropertyKey, SimpleAssignmentTarget, Statement,
+  AssignmentTargetMaybeDefault, AssignmentTargetProperty, Expression, IdentifierName, PropertyKey,
+  SimpleAssignmentTarget, Statement,
 };
+use oxc_ast::builder::AstBuilder;
 use oxc_ast_visit::{
   VisitMut,
   walk_mut::{
@@ -10,8 +10,7 @@ use oxc_ast_visit::{
     walk_function, walk_simple_assignment_target, walk_statement,
   },
 };
-use oxc_semantic::{NodeId, ScopeId};
-use std::cell::Cell;
+use oxc_semantic::ScopeId;
 
 use oxc_ast::{AstKind, ast::IdentifierReference};
 use oxc_span::{GetSpan, SPAN};
@@ -169,32 +168,25 @@ impl<'a> VisitMut<'a> for WalkIdentifiersMut<'a> {
     if let AssignmentTargetProperty::AssignmentTargetPropertyIdentifier(id) = node
       && let Some(replacer) = self.on_identifier_reference(&mut id.binding)
     {
-      *node =
-        AssignmentTargetProperty::AssignmentTargetPropertyProperty(oxc_allocator::Box::new_in(
-          AssignmentTargetPropertyProperty {
-            node_id: Cell::new(NodeId::DUMMY),
-            span: SPAN,
-            name: PropertyKey::StaticIdentifier(oxc_allocator::Box::from_in(
-              IdentifierName {
-                node_id: Cell::new(NodeId::DUMMY),
-                span: id.binding.span,
-                name: id.binding.name,
-              },
-              &self.options.allocator,
-            )),
-            binding: match replacer {
-              Expression::Identifier(replacer) => {
-                AssignmentTargetMaybeDefault::AssignmentTargetIdentifier(replacer)
-              }
-              Expression::StaticMemberExpression(replacer) => {
-                AssignmentTargetMaybeDefault::StaticMemberExpression(replacer)
-              }
-              _ => unimplemented!(),
-            },
-            computed: false,
-          },
-          &self.options.allocator,
-        ));
+      let ast = AstBuilder::new(&self.options.allocator);
+      *node = AssignmentTargetProperty::new_assignment_target_property_property(
+        SPAN,
+        PropertyKey::StaticIdentifier(IdentifierName::boxed(
+          id.binding.span,
+          id.binding.name,
+          &ast,
+        )),
+        match replacer {
+          Expression::Identifier(replacer) => {
+            AssignmentTargetMaybeDefault::AssignmentTargetIdentifier(replacer)
+          }
+          Expression::StaticMemberExpression(replacer) => {
+            AssignmentTargetMaybeDefault::StaticMemberExpression(replacer)
+          }
+          _ => unimplemented!(),
+        },
+        &ast,
+      );
     }
     walk_mut::walk_assignment_target_property(self, node);
   }

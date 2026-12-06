@@ -1,12 +1,11 @@
 use napi::bindgen_prelude::Either4;
-use oxc_allocator::TakeIn;
-use oxc_ast::{
-  NONE,
-  ast::{
-    Expression, FormalParameterKind, JSXAttributeItem, JSXAttributeValue, JSXChild, JSXElement,
-    ObjectPropertyKind, PropertyKind,
-  },
+use oxc_allocator::{ArenaVec, GetAllocator, TakeIn};
+use oxc_ast::ast::{
+  Expression, FormalParameterKind, FormalParameters, JSXAttributeItem, JSXAttributeName,
+  JSXAttributeValue, JSXChild, JSXClosingFragment, JSXElement, JSXOpeningFragment,
+  ObjectPropertyKind, PropertyKey,
 };
+
 use oxc_semantic::ScopeFlags;
 use oxc_span::{SPAN, Span};
 
@@ -32,7 +31,7 @@ pub unsafe fn transform_v_slots<'a>(
     return None;
   };
 
-  let ast = &context.ast;
+  let ast = context.ast;
   let node_ptr = node as *mut oxc_allocator::Box<JSXElement>;
   let is_component = directives.is_component;
   if is_component {
@@ -57,12 +56,15 @@ pub unsafe fn transform_v_slots<'a>(
       unsafe { &mut *node_ptr }
         .opening_element
         .attributes
-        .push(ast.jsx_attribute_item_attribute(
+        .push(JSXAttributeItem::new_attribute(
           SPAN,
-          ast.jsx_attribute_name_identifier(SPAN, "v-slots"),
-          Some(
-            ast.jsx_attribute_value_expression_container(SPAN, exp.take_in(ast.allocator).into()),
-          ),
+          JSXAttributeName::new_identifier(SPAN, "v-slots", ast),
+          Some(JSXAttributeValue::new_expression_container(
+            SPAN,
+            exp.take_in(&ast.allocator()).into(),
+            ast,
+          )),
+          ast,
         ));
       if let JSXAttributeItem::Attribute(attribute) =
         node.opening_element.attributes.last_mut().unwrap()
@@ -87,23 +89,25 @@ pub unsafe fn transform_v_slots<'a>(
       && let Some(expression) = value.expression.as_expression_mut()
     {
       if expression.is_function() {
-        *expression = ast.expression_object(
+        *expression = Expression::new_object_expression(
           SPAN,
-          ast.vec1(ast.object_property_kind_object_property(
-            SPAN,
-            PropertyKind::Init,
-            ast.property_key_static_identifier(SPAN, "default"),
-            expression.take_in(context.allocator),
-            false,
-            false,
-            false,
-          )),
+          ArenaVec::from_value_in(
+            ObjectPropertyKind::new_object_property(
+              SPAN,
+              PropertyKey::new_static_identifier(SPAN, "default", ast),
+              expression.take_in(&context.allocator),
+              false,
+              ast,
+            ),
+            ast,
+          ),
+          ast,
         );
       } else if let Expression::ObjectExpression(exp) = expression {
         for prop in exp.properties.iter_mut() {
           match prop {
             ObjectPropertyKind::ObjectProperty(prop)
-              if prop.computed || !prop.value.is_function() =>
+              if prop.key.is_computed() || !prop.value.is_function() =>
             {
               dynamic = true;
               continue;
@@ -121,7 +125,7 @@ pub unsafe fn transform_v_slots<'a>(
 
       proccess_default_children(node_ptr, expression, context);
 
-      let slots = expression.take_in(context.allocator);
+      let slots = expression.take_in(&context.allocator);
       Some(Box::new(move || {
         context_block.slots = vec![Either4::D(IRSlotsExpression {
           slot_type: IRSlotType::EXPRESSION,
@@ -157,58 +161,58 @@ fn proccess_default_children<'a>(
       node_id,
       ScopeFlags::Arrow | ScopeFlags::Function,
     );
-    let default_slot = ast.object_property_kind_object_property(
+    let default_slot = ObjectPropertyKind::new_object_property(
       SPAN,
-      oxc_ast::ast::PropertyKind::Init,
-      ast.property_key_static_identifier(SPAN, "default"),
-      ast.expression_arrow_function_with_scope_id_and_pure_and_pife(
+      PropertyKey::new_static_identifier(SPAN, "default", ast),
+      Expression::new_arrow_function_expression_with_scope_id_and_pure_and_pife(
         SPAN,
-        true,
         false,
-        NONE,
-        ast.alloc_formal_parameters(
+        None,
+        FormalParameters::boxed(
           SPAN,
           FormalParameterKind::ArrowFormalParameters,
-          ast.vec(),
-          NONE,
+          ArenaVec::new_in(ast),
+          None,
+          ast,
         ),
-        NONE,
-        ast.alloc_function_body(
-          SPAN,
-          ast.vec(),
-          ast.vec1(
-            ast.statement_expression(
-              SPAN,
-              ast.expression_jsx_fragment(
-                Span::new(0, 0),
-                ast.jsx_opening_fragment(SPAN),
-                unsafe { &mut *node_ptr }
-                  .children
-                  .take_in(context.allocator),
-                ast.jsx_closing_fragment(SPAN),
-              ),
-            ),
-          ),
-        ),
+        None,
+        Expression::new_jsx_fragment(
+          Span::new(0, 0),
+          JSXOpeningFragment::new(SPAN, ast),
+          unsafe { &mut *node_ptr }
+            .children
+            .take_in(&context.allocator),
+          JSXClosingFragment::new(SPAN, ast),
+          ast,
+        )
+        .into(),
         scope_id,
         false,
         false,
+        ast,
       ),
       false,
-      false,
-      false,
+      ast,
     );
     match expression {
       Expression::ObjectExpression(obj) => {
         obj.properties.insert(0, default_slot);
       }
       Expression::Identifier(_) => {
-        *expression = ast.expression_object(
+        *expression = Expression::new_object_expression(
           SPAN,
-          ast.vec_from_array([
-            ast.object_property_kind_spread_property(SPAN, expression.take_in(ast.allocator)),
-            default_slot,
-          ]),
+          ArenaVec::from_array_in(
+            [
+              ObjectPropertyKind::new_spread_property(
+                SPAN,
+                expression.take_in(&ast.allocator()),
+                ast,
+              ),
+              default_slot,
+            ],
+            ast,
+          ),
+          ast,
         );
       }
       _ => {}

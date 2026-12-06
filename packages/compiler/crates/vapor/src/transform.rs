@@ -3,9 +3,13 @@ use common::directive::{Directives, Modifiers};
 use common::expression::get_constant_expression_text;
 pub use common::options::TransformOptions;
 use napi::bindgen_prelude::Either3;
-use oxc_allocator::{Allocator, TakeIn};
-use oxc_ast::ast::{Expression, JSXAttributeItem, JSXChild, JSXElement, JSXExpression};
-use oxc_ast::{AstBuilder, NONE};
+use oxc_allocator::{Allocator, ArenaVec, TakeIn};
+
+use oxc_ast::ast::{
+  Expression, JSXAttributeItem, JSXChild, JSXClosingElement, JSXClosingFragment, JSXElement,
+  JSXElementName, JSXExpression, JSXOpeningElement, JSXOpeningFragment,
+};
+use oxc_ast::builder::AstBuilder;
 use oxc_span::{GetSpan, SPAN, Span};
 use std::borrow::Cow;
 use std::{cell::RefCell, collections::HashSet, mem, rc::Rc};
@@ -555,36 +559,46 @@ impl<'a> TransformContext<'a> {
           .as_mut()
           .or(directives.v_else_if.as_mut().or(directives.v_else.as_mut()))
         {
-          node.opening_element.attributes =
-            ast.vec1(JSXAttributeItem::Attribute(dir.take_in_box(self.allocator)));
+          node.opening_element.attributes = ArenaVec::from_value_in(
+            JSXAttributeItem::Attribute(dir.take_in_box(&self.allocator)),
+            ast,
+          );
         }
 
-        node.children = ast.vec1(
-          self.ast.jsx_child_element(
+        node.children = ArenaVec::from_value_in(
+          JSXChild::new_element(
             SPAN,
-            ast.jsx_opening_element(
+            JSXOpeningElement::boxed(
               SPAN,
-              ast.jsx_element_name_identifier(SPAN, "template"),
-              NONE,
-              ast.vec_from_iter(
+              JSXElementName::new_identifier(SPAN, "template", ast),
+              None,
+              ArenaVec::from_iter_in(
                 [
                   directives
                     .v_for
-                    .map(|v_for| JSXAttributeItem::Attribute(v_for.take_in_box(self.allocator))),
+                    .map(|v_for| JSXAttributeItem::Attribute(v_for.take_in_box(&self.allocator))),
                   directives
                     .key
-                    .map(|key| JSXAttributeItem::Attribute(key.take_in_box(self.allocator))),
+                    .map(|key| JSXAttributeItem::Attribute(key.take_in_box(&self.allocator))),
                 ]
                 .into_iter()
                 .flatten(),
+                ast,
               ),
+              ast,
             ),
-            node.children.take_in(self.allocator),
-            Some(ast.jsx_closing_element(SPAN, ast.jsx_element_name_identifier(SPAN, "template"))),
+            node.children.take_in(&self.allocator),
+            Some(JSXClosingElement::boxed(
+              SPAN,
+              JSXElementName::new_identifier(SPAN, "template", ast),
+              ast,
+            )),
+            ast,
           ),
+          ast,
         );
       }
-      JSXChild::Element(node.take_in_box(self.allocator))
+      JSXChild::Element(node.take_in_box(&self.allocator))
     } else {
       let parent_span = if let Some(parent_node) = parent_node {
         if let JSXChild::Element(parent_node) = &*parent_node
@@ -603,15 +617,19 @@ impl<'a> TransformContext<'a> {
       } else {
         SPAN
       };
-      ast.jsx_child_fragment(
+      JSXChild::new_fragment(
         parent_span,
-        ast.jsx_opening_fragment(SPAN),
-        ast.vec1(match node {
-          Expression::JSXElement(node) => JSXChild::Element(node),
-          Expression::JSXFragment(node) => JSXChild::Fragment(node),
-          _ => ast.jsx_child_expression_container(node.span(), node.into()),
-        }),
-        ast.jsx_closing_fragment(SPAN),
+        JSXOpeningFragment::new(SPAN, ast),
+        ArenaVec::from_value_in(
+          match node {
+            Expression::JSXElement(node) => JSXChild::Element(node),
+            Expression::JSXFragment(node) => JSXChild::Fragment(node),
+            _ => JSXChild::new_expression_container(node.span(), node.into(), ast),
+          },
+          ast,
+        ),
+        JSXClosingFragment::new(SPAN, ast),
+        ast,
       )
     }
   }
@@ -825,7 +843,7 @@ impl<'a> TransformContext<'a> {
         }
       }
 
-      let node = &mut self.node.borrow_mut().take_in(self.allocator);
+      let node = &mut self.node.borrow_mut().take_in(&self.allocator);
       transform_children(
         directives,
         node,
@@ -888,7 +906,7 @@ fn is_native_on_prop(prop: &IRProp<'_>) -> bool {
   prop.modifier.is_none()
     && matches!(
       &prop.key,
-      Expression::StringLiteral(key) if is_native_on(&key.value)
+      Expression::StringLiteral(key) if is_native_on(key.value.as_str().unwrap_or_default())
     )
 }
 
@@ -931,7 +949,7 @@ fn is_v_model_listener<'a>(operation: &OperationNode<'a>, model_elements: &[i32]
         && operation.prop.modifier.is_none()
         && matches!(
           &operation.prop.key,
-          Expression::StringLiteral(key) if is_native_on(&key.value)
+          Expression::StringLiteral(key) if is_native_on(key.value.as_str().unwrap_or_default())
         )
     }
     OperationNode::SetDynamicProps(operation) => {

@@ -5,13 +5,17 @@ pub use common::options::TransformOptions;
 use common::walk::WalkIdentifiers;
 use common::walk_mut::WalkIdentifiersMut;
 use indexmap::IndexSet;
-use oxc_allocator::{Allocator, CloneIn, TakeIn};
+use oxc_allocator::{Allocator, ArenaVec, CloneIn, GetAllocator, TakeIn};
 use oxc_ast::ast::{
-  ArrayExpressionElement, AssignmentOperator, AssignmentTarget, Expression, IdentifierReference,
-  JSXAttributeValue, JSXChild, LogicalOperator, NumberBase, ObjectPropertyKind, PropertyKey,
+  ArrayExpressionElement, AssignmentOperator, AssignmentTarget, ComputedMemberExpression,
+  Expression, IdentifierName, IdentifierReference, JSXAttributeValue, JSXChild, JSXClosingElement,
+  JSXClosingFragment, JSXElementName, JSXOpeningElement, JSXOpeningFragment, LogicalOperator,
+  ObjectPropertyKind, PropertyKey, SpreadElement, StaticMemberExpression, Str,
 };
-use oxc_ast::{AstBuilder, AstKind, NONE};
-use oxc_semantic::NodeId;
+
+use oxc_ast::AstKind;
+use oxc_ast::builder::AstBuilder;
+use oxc_semantic::{NodeId, Semantic};
 use oxc_span::{GetSpan, SPAN, Span};
 use std::collections::HashMap;
 use std::{cell::RefCell, collections::HashSet, rc::Rc};
@@ -212,17 +216,11 @@ impl<'a> TransformContext<'a> {
           .callee_name()
           .is_some_and(|name| ["defineComponent", "defineCustomElement"].contains(&name)),
         AstKind::ObjectProperty(prop) => {
-          if let PropertyKey::StaticIdentifier(key) = &prop.key
-            && key.name.eq("setup")
-            && let Some(AstKind::CallExpression(call_exp)) =
-              semantic.nodes().ancestor_kinds(prop.node_id()).nth(1)
-          {
-            call_exp
-              .callee_name()
-              .is_some_and(|name| ["defineComponent", "defineCustomElement"].contains(&name))
-          } else {
-            false
-          }
+          is_setup_of_define_call(prop.node_id(), &prop.key, &semantic)
+        }
+        // object methods (`setup() {}`) are their own node kind since oxc 0.161
+        AstKind::ObjectMethodProperty(prop) => {
+          is_setup_of_define_call(prop.node_id(), &prop.key, &semantic)
         }
         _ => false,
       } {
@@ -262,19 +260,21 @@ impl<'a> TransformContext<'a> {
 
   pub fn hoist(&self, exp: &mut Expression<'a>) -> Expression<'a> {
     if !self.options.optimize {
-      return exp.take_in(self.allocator);
+      return exp.take_in(&self.allocator);
     }
     let span = exp.span();
     self
       .options
       .hoists
       .borrow_mut()
-      .push(exp.take_in(self.allocator));
-    self.ast.expression_identifier(
+      .push(exp.take_in(&self.allocator));
+    Expression::new_identifier(
       span,
-      self
-        .ast
-        .str(&format!("_hoisted_{}", self.options.hoists.borrow().len())),
+      Str::from_str_in(
+        &format!("_hoisted_{}", self.options.hoists.borrow().len()),
+        self.ast,
+      ),
+      self.ast,
     )
   }
 
@@ -288,81 +288,101 @@ impl<'a> TransformContext<'a> {
     if !self.options.optimize {
       return value;
     }
-    let ast = &self.ast;
+    let ast = self.ast;
     let index = *self.cache_index.borrow();
-    let cache = ast.alloc_computed_member_expression(
+    let cache = ComputedMemberExpression::boxed(
       SPAN,
-      ast.expression_identifier(SPAN, ast.str("_cache")),
-      ast.expression_identifier(SPAN, ast.str(&index.to_string())),
+      Expression::new_identifier(SPAN, Str::new_const("_cache"), ast),
+      Expression::new_identifier(SPAN, Str::from_str_in(&index.to_string(), ast), ast),
       false,
+      ast,
     );
-    let mut assing_expression = ast.expression_parenthesized(
+    let mut assing_expression = Expression::new_parenthesized_expression(
       SPAN,
-      ast.expression_assignment(
+      Expression::new_assignment_expression(
         SPAN,
         AssignmentOperator::Assign,
-        AssignmentTarget::ComputedMemberExpression(cache.clone_in(ast.allocator)),
+        AssignmentTarget::ComputedMemberExpression(cache.clone_in(ast.allocator())),
         value,
+        ast,
       ),
+      ast,
     );
     if is_v_node {
-      let mut arguments = ast.vec1(
-        ast
-          .expression_numeric_literal(SPAN, -1_f64, None, NumberBase::Decimal)
-          .into(),
+      let mut arguments = ArenaVec::from_value_in(
+        Expression::new_numeric_literal(SPAN, -1_f64, None, ast).into(),
+        ast,
       );
       if in_v_once {
-        arguments.push(ast.expression_boolean_literal(SPAN, true).into());
+        arguments.push(Expression::new_boolean_literal(SPAN, true, ast).into());
       }
-      assing_expression = ast.expression_sequence(
+      assing_expression = Expression::new_sequence_expression(
         SPAN,
-        ast.vec_from_array([
-          ast.expression_call(
-            SPAN,
-            ast.expression_identifier(SPAN, ast.str(self.options.helper("_setBlockTracking"))),
-            NONE,
-            arguments,
-            false,
-          ),
-          ast.expression_assignment(
-            SPAN,
-            AssignmentOperator::Assign,
-            AssignmentTarget::StaticMemberExpression(ast.alloc_static_member_expression(
+        ArenaVec::from_array_in(
+          [
+            Expression::new_call_expression(
               SPAN,
-              assing_expression,
-              ast.identifier_name(SPAN, "cacheIndex"),
+              Expression::new_identifier(
+                SPAN,
+                Str::from_str_in(self.options.helper("_setBlockTracking"), ast),
+                ast,
+              ),
+              None,
+              arguments,
               false,
-            )),
-            ast.expression_numeric_literal(SPAN, index as f64, None, NumberBase::Decimal),
-          ),
-          ast.expression_call(
-            SPAN,
-            ast.expression_identifier(SPAN, ast.str(self.options.helper("_setBlockTracking"))),
-            NONE,
-            ast.vec1(
-              ast
-                .expression_numeric_literal(SPAN, 1_f64, None, NumberBase::Decimal)
-                .into(),
+              ast,
             ),
-            false,
-          ),
-          Expression::ComputedMemberExpression(cache.clone_in(ast.allocator)),
-        ]),
+            Expression::new_assignment_expression(
+              SPAN,
+              AssignmentOperator::Assign,
+              AssignmentTarget::StaticMemberExpression(StaticMemberExpression::boxed(
+                SPAN,
+                assing_expression,
+                IdentifierName::new(SPAN, "cacheIndex", ast),
+                false,
+                ast,
+              )),
+              Expression::new_numeric_literal(SPAN, index as f64, None, ast),
+              ast,
+            ),
+            Expression::new_call_expression(
+              SPAN,
+              Expression::new_identifier(
+                SPAN,
+                Str::from_str_in(self.options.helper("_setBlockTracking"), ast),
+                ast,
+              ),
+              None,
+              ArenaVec::from_value_in(
+                Expression::new_numeric_literal(SPAN, 1_f64, None, ast).into(),
+                ast,
+              ),
+              false,
+              ast,
+            ),
+            Expression::ComputedMemberExpression(cache.clone_in(ast.allocator())),
+          ],
+          ast,
+        ),
+        ast,
       );
     }
-    let exp = ast.expression_logical(
+    let exp = Expression::new_logical_expression(
       SPAN,
       Expression::ComputedMemberExpression(cache),
       LogicalOperator::Or,
       assing_expression,
+      ast,
     );
     *self.cache_index.borrow_mut() += 1;
     if need_array_spread {
-      ast.expression_array(
+      Expression::new_array_expression(
         SPAN,
-        ast.vec1(ArrayExpressionElement::SpreadElement(
-          ast.alloc_spread_element(SPAN, exp),
-        )),
+        ArenaVec::from_value_in(
+          ArrayExpressionElement::SpreadElement(SpreadElement::boxed(SPAN, exp, ast)),
+          ast,
+        ),
+        ast,
       )
     } else {
       exp
@@ -380,39 +400,50 @@ impl<'a> TransformContext<'a> {
         .get_identifier_name()
         .is_some_and(|name| name == "template")
     {
-      let name =
-        ast.jsx_element_name_identifier(node.span, ast.str(self.options.helper("_Fragment")));
-      ast.jsx_child_fragment(
+      let name = JSXElementName::new_identifier(
+        node.span,
+        Str::from_str_in(self.options.helper("_Fragment"), ast),
+        ast,
+      );
+      JSXChild::new_fragment(
         span,
-        ast.jsx_opening_fragment(SPAN),
-        ast.vec1(
-          ast.jsx_child_element(
+        JSXOpeningFragment::new(SPAN, ast),
+        ArenaVec::from_value_in(
+          JSXChild::new_element(
             node.span,
-            ast.jsx_opening_element(
+            JSXOpeningElement::boxed(
               node.opening_element.span,
-              name.clone_in(ast.allocator),
-              NONE,
-              node.opening_element.attributes.take_in(self.allocator),
+              name.clone_in(ast.allocator()),
+              None,
+              node.opening_element.attributes.take_in(&self.allocator),
+              ast,
             ),
-            node.children.take_in(self.allocator),
+            node.children.take_in(&self.allocator),
             node
               .closing_element
               .take()
-              .map(|e| ast.jsx_closing_element(e.span, name)),
+              .map(|e| JSXClosingElement::boxed(e.span, name, ast)),
+            ast,
           ),
+          ast,
         ),
-        ast.jsx_closing_fragment(SPAN),
+        JSXClosingFragment::new(SPAN, ast),
+        ast,
       )
     } else {
-      ast.jsx_child_fragment(
+      JSXChild::new_fragment(
         span,
-        ast.jsx_opening_fragment(SPAN),
-        ast.vec1(match node {
-          Expression::JSXElement(node) => JSXChild::Element(node),
-          Expression::JSXFragment(node) => JSXChild::Fragment(node),
-          _ => ast.jsx_child_expression_container(SPAN, node.into()),
-        }),
-        ast.jsx_closing_fragment(SPAN),
+        JSXOpeningFragment::new(SPAN, ast),
+        ArenaVec::from_value_in(
+          match node {
+            Expression::JSXElement(node) => JSXChild::Element(node),
+            Expression::JSXFragment(node) => JSXChild::Fragment(node),
+            _ => JSXChild::new_expression_container(SPAN, node.into(), ast),
+          },
+          ast,
+        ),
+        JSXClosingFragment::new(SPAN, ast),
+        ast,
       )
     }
   }
@@ -438,7 +469,7 @@ impl<'a> TransformContext<'a> {
     let mut value = if exp.is_literal() {
       exp.clone_in(self.allocator)
     } else {
-      exp.take_in(self.allocator)
+      exp.take_in(&self.allocator)
     };
     let mut has_ref = false;
     let mut has_scope_ref = !self.options.optimize;
@@ -588,5 +619,23 @@ impl<'a> TransformContext<'a> {
         cache_static(&mut *node, self, &mut self.codegen_map.borrow_mut());
       }
     }
+  }
+}
+
+/// `setup() {}` declared directly inside a `defineComponent` / `defineCustomElement` call.
+fn is_setup_of_define_call<'a>(
+  node_id: NodeId,
+  key: &PropertyKey<'a>,
+  semantic: &Semantic<'a>,
+) -> bool {
+  if let PropertyKey::StaticIdentifier(key) = key
+    && key.name.eq("setup")
+    && let Some(AstKind::CallExpression(call_exp)) = semantic.nodes().ancestor_kinds(node_id).nth(1)
+  {
+    call_exp
+      .callee_name()
+      .is_some_and(|name| ["defineComponent", "defineCustomElement"].contains(&name))
+  } else {
+    false
   }
 }

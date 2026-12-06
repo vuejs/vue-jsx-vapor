@@ -1,9 +1,10 @@
 use common::directive::DirectiveNode;
 use common::expression::gen_getter;
-use oxc_allocator::CloneIn;
-use oxc_ast::NONE;
-use oxc_ast::ast::Expression;
-use oxc_ast::ast::FormalParameterKind;
+use oxc_allocator::{ArenaVec, CloneIn, GetAllocator};
+use oxc_ast::ast::{
+  BindingPattern, Expression, FormalParameter, FormalParameterKind, FormalParameters, Str,
+};
+
 use oxc_span::SPAN;
 
 use crate::generate::CodegenContext;
@@ -16,7 +17,7 @@ pub fn gen_v_model<'a>(
   oper: DirectiveIRNode<'a>,
   context: &'a CodegenContext<'a>,
 ) -> Expression<'a> {
-  let ast = &context.ast;
+  let ast = context.ast;
   let DirectiveIRNode {
     model_type,
     element,
@@ -27,11 +28,11 @@ pub fn gen_v_model<'a>(
     unreachable!();
   };
 
-  ast.expression_call(
+  Expression::new_call_expression(
     SPAN,
-    ast.expression_identifier(
+    Expression::new_identifier(
       SPAN,
-      ast.str(
+      Str::from_str_in(
         context
           .options
           .helper(match model_type.unwrap_or_default() {
@@ -42,20 +43,21 @@ pub fn gen_v_model<'a>(
             "dynamic" => "_applyDynamicModel",
             _ => panic!("Unsupported model type"),
           }),
+        ast,
       ),
+      ast,
     ),
-    NONE,
-    ast.vec_from_iter(
+    None,
+    ArenaVec::from_iter_in(
       [
         Some(
-          ast
-            .expression_identifier(SPAN, ast.str(&format!("_n{element}")))
+          Expression::new_identifier(SPAN, Str::from_str_in(&format!("_n{element}"), ast), ast)
             .into(),
         ),
         // getter
         Some(
           gen_getter(
-            gen_expression(exp.clone_in(ast.allocator), context, None, false),
+            gen_expression(exp.clone_in(ast.allocator()), context, None, false),
             ast,
           )
           .into(),
@@ -71,8 +73,10 @@ pub fn gen_v_model<'a>(
       ]
       .into_iter()
       .flatten(),
+      ast,
     ),
     false,
+    ast,
   )
 }
 
@@ -80,33 +84,37 @@ pub fn gen_model_handler<'a>(
   exp: Expression<'a>,
   context: &'a CodegenContext<'a>,
 ) -> Expression<'a> {
-  let ast = &context.ast;
-  ast.expression_arrow_function(
+  let ast = context.ast;
+  Expression::new_arrow_function_expression(
     SPAN,
-    true,
     false,
-    NONE,
-    ast.formal_parameters(
+    None,
+    FormalParameters::boxed(
       SPAN,
       FormalParameterKind::ArrowFormalParameters,
-      ast.vec1(
-        ast.plain_formal_parameter(SPAN, ast.binding_pattern_binding_identifier(SPAN, "_value")),
-      ),
-      NONE,
-    ),
-    NONE,
-    ast.function_body(
-      SPAN,
-      ast.vec(),
-      ast.vec1(ast.statement_expression(
-        SPAN,
-        gen_expression(
-          exp,
-          context,
-          Some(ast.expression_identifier(SPAN, ast.str("_value"))),
-          false,
+      ArenaVec::from_value_in(
+        FormalParameter::new_plain(
+          SPAN,
+          BindingPattern::new_binding_identifier(SPAN, "_value", ast),
+          ast,
         ),
-      )),
+        ast,
+      ),
+      None,
+      ast,
     ),
+    None,
+    (gen_expression(
+      exp,
+      context,
+      Some(Expression::new_identifier(
+        SPAN,
+        Str::new_const("_value"),
+        ast,
+      )),
+      false,
+    ))
+    .into(),
+    ast,
   )
 }

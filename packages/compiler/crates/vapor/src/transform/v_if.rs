@@ -64,8 +64,8 @@ pub unsafe fn transform_v_if<'a>(
       unsafe { &mut *context_node },
       unsafe { &mut *block },
       Expression::JSXElement(oxc_allocator::Box::new_in(
-        unsafe { &mut *node }.take_in(context.allocator),
-        context.allocator,
+        unsafe { &mut *node }.take_in(&context.allocator),
+        &context.allocator,
       )),
       false,
       Some(parent_node),
@@ -138,8 +138,8 @@ pub unsafe fn transform_v_if<'a>(
     unsafe { &mut *context_node },
     context_block,
     Expression::JSXElement(oxc_allocator::Box::new_in(
-      unsafe { &mut *node }.take_in(context.allocator),
-      context.allocator,
+      unsafe { &mut *node }.take_in(&context.allocator),
+      &context.allocator,
     )),
     false,
     Some(parent_node),

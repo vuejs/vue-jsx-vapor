@@ -1,7 +1,6 @@
-use oxc_ast::{
-  NONE,
-  ast::{JSXChild, NumberBase},
-};
+use oxc_allocator::ArenaVec;
+use oxc_ast::ast::{Expression, JSXChild, Str};
+
 use oxc_span::SPAN;
 
 use crate::{ast::NodeTypes, transform::TransformContext};
@@ -35,28 +34,33 @@ pub unsafe fn transform_v_memo<'a>(
         if !is_component {
           codegen.is_block = true;
         }
-        let ast = &context.ast;
-        let codegen = NodeTypes::CacheExpression(
-          ast.expression_call(
+        let ast = context.ast;
+        let codegen = NodeTypes::CacheExpression(Expression::new_call_expression(
+          SPAN,
+          Expression::new_identifier(
             SPAN,
-            ast.expression_identifier(SPAN, ast.str(context.options.helper("_withMemo"))),
-            NONE,
-            ast.vec_from_array([
+            Str::from_str_in(context.options.helper("_withMemo"), ast),
+            ast,
+          ),
+          None,
+          ArenaVec::from_array_in(
+            [
               memo.into(),
               gen_getter(context.gen_vnode_call(codegen, codegen_map), ast).into(),
-              ast.expression_identifier(SPAN, "_cache").into(),
-              ast
-                .expression_numeric_literal(
-                  SPAN,
-                  *context.cache_index.borrow() as f64,
-                  None,
-                  NumberBase::Decimal,
-                )
-                .into(),
-            ]),
-            false,
+              Expression::new_identifier(SPAN, "_cache", ast).into(),
+              Expression::new_numeric_literal(
+                SPAN,
+                *context.cache_index.borrow() as f64,
+                None,
+                ast,
+              )
+              .into(),
+            ],
+            ast,
           ),
-        );
+          false,
+          ast,
+        ));
         *context.cache_index.borrow_mut() += 1;
         codegen_map.insert(node.span, codegen);
       }

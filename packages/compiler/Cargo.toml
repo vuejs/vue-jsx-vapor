@@ -19,15 +19,16 @@ members = ["crates/*"]
 napi = { version = "3.12.1", features = ["napi9"] }
 napi-derive = "3.6.3"
 
-oxc_parser = "0.128.0"
-oxc_ast = "0.128.0"
-oxc_allocator = "0.128.0"
-oxc_ast_visit = "0.128.0"
-oxc_semantic = "0.128.0"
-oxc_codegen = "0.128.0"
-oxc_span = "0.128.0"
-oxc_diagnostics = "0.128.0"
-phf = "0.13.1"
+oxc_parser = "0.161.0"
+oxc_ast = "0.161.0"
+oxc_allocator = "0.161.0"
+oxc_ast_visit = "0.161.0"
+oxc_semantic = "0.161.0"
+oxc_codegen = "0.161.0"
+oxc_span = "0.161.0"
+oxc_str = "0.161.0"
+oxc_diagnostics = "0.161.0"
+phf = { version = "0.13.1", features = ["macros"] }
 indexmap = "2.14.0"
 html-escape = "0.2.13"
 

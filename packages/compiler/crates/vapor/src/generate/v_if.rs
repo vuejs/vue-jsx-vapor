@@ -2,11 +2,12 @@ use common::expression::gen_getter;
 use common::patch_flag::VaporBlockShape;
 use common::patch_flag::VaporIfFlags;
 use napi::Either;
-use oxc_ast::NONE;
-use oxc_ast::ast::FormalParameterKind;
-use oxc_ast::ast::NumberBase;
-use oxc_ast::ast::Statement;
-use oxc_ast::ast::VariableDeclarationKind;
+use oxc_allocator::{ArenaVec, GetAllocator, TakeIn};
+use oxc_ast::ast::{
+  BindingPattern, Expression, FormalParameterKind, FormalParameters, Statement, Str,
+  VariableDeclaration, VariableDeclarationKind, VariableDeclarator,
+};
+
 use oxc_span::SPAN;
 
 use crate::generate::CodegenContext;
@@ -25,7 +26,7 @@ pub fn gen_if<'a>(
   if !is_nested && is_long_if_chain(&oper) {
     return gen_if_chain(oper, context, context_block);
   }
-  let ast = &context.ast;
+  let ast = context.ast;
   let IfIRNode {
     id,
     condition,
@@ -55,78 +56,93 @@ pub fn gen_if<'a>(
     positive,
     context,
     unsafe { &mut *_context_block },
-    ast.vec(),
+    ArenaVec::new_in(ast),
   );
 
   let mut negative_arg = None;
   if let Some(negative) = negative {
     let negative = *negative;
     negative_arg = Some(match negative {
-      Either::A(negative) => gen_block(negative, context, context_block, ast.vec()),
-      Either::B(negative) => ast.expression_arrow_function(
-        SPAN,
-        true,
-        false,
-        NONE,
-        ast.formal_parameters(
+      Either::A(negative) => gen_block(negative, context, context_block, ArenaVec::new_in(ast)),
+      Either::B(negative) => {
+        // `is_nested` makes `gen_if` return a single expression statement
+        let Statement::ExpressionStatement(mut stmt) =
+          gen_if(negative, context, context_block, true)
+        else {
+          unreachable!()
+        };
+        Expression::new_arrow_function_expression(
           SPAN,
-          FormalParameterKind::ArrowFormalParameters,
-          ast.vec(),
-          NONE,
-        ),
-        NONE,
-        ast.function_body(
-          SPAN,
-          ast.vec(),
-          ast.vec1(gen_if(negative, context, context_block, true)),
-        ),
-      ),
+          false,
+          None,
+          FormalParameters::boxed(
+            SPAN,
+            FormalParameterKind::ArrowFormalParameters,
+            ArenaVec::new_in(ast),
+            None,
+            ast,
+          ),
+          None,
+          stmt.expression.take_in(&ast.allocator()).into(),
+          ast,
+        )
+      }
     });
   }
 
-  let expression = ast.expression_call(
+  let expression = Expression::new_call_expression(
     SPAN,
-    ast.expression_identifier(SPAN, ast.str(context.options.helper("_createIf"))),
-    NONE,
-    ast.vec_from_iter(
+    Expression::new_identifier(
+      SPAN,
+      Str::from_str_in(context.options.helper("_createIf"), ast),
+      ast,
+    ),
+    None,
+    ArenaVec::from_iter_in(
       [
         Some(condition_expr.into()),
         Some(positive_arg.into()),
         if let Some(negative_arg) = negative_arg {
           Some(negative_arg.into())
         } else if flags.is_some() {
-          Some(ast.expression_null_literal(SPAN).into())
+          Some(Expression::new_null_literal(SPAN, ast).into())
         } else {
           None
         },
-        flags.map(|flags| {
-          ast
-            .expression_numeric_literal(SPAN, flags as f64, None, NumberBase::Decimal)
-            .into()
-        }),
+        flags.map(|flags| Expression::new_numeric_literal(SPAN, flags as f64, None, ast).into()),
       ]
       .into_iter()
       .flatten(),
+      ast,
     ),
     false,
+    ast,
   );
 
   if !is_nested {
-    Statement::VariableDeclaration(ast.alloc_variable_declaration(
+    Statement::VariableDeclaration(VariableDeclaration::boxed(
       SPAN,
       VariableDeclarationKind::Const,
-      ast.vec1(ast.variable_declarator(
-        SPAN,
-        VariableDeclarationKind::Const,
-        ast.binding_pattern_binding_identifier(SPAN, ast.str(&format!("_n{}", id))),
-        NONE,
-        Some(expression),
-        false,
-      )),
+      ArenaVec::from_value_in(
+        VariableDeclarator::new(
+          SPAN,
+          BindingPattern::new_binding_identifier(
+            SPAN,
+            Str::from_str_in(&format!("_n{}", id), ast),
+            ast,
+          ),
+          None,
+          Some(expression),
+          false,
+          ast,
+        ),
+        ast,
+      ),
       false,
+      ast,
     ))
   } else {
-    ast.statement_expression(SPAN, expression)
+    Statement::new_expression_statement(SPAN, expression, ast)
   }
 }
 
@@ -159,7 +175,7 @@ fn gen_if_chain<'a>(
   context: &'a CodegenContext<'a>,
   context_block: &'a mut BlockIRNode<'a>,
 ) -> Statement<'a> {
-  let ast = &context.ast;
+  let ast = context.ast;
   let IfIRNode {
     id,
     condition,
@@ -190,7 +206,7 @@ fn gen_if_chain<'a>(
       node_positive,
       context,
       unsafe { &mut *context_block },
-      ast.vec(),
+      ArenaVec::new_in(ast),
     ));
     branch_flags.push(node_shape & (0b11 | VaporIfFlags::TrueNoScope as i32));
     has_slot_root |= node_slot_root;
@@ -208,7 +224,7 @@ fn gen_if_chain<'a>(
           block,
           context,
           unsafe { &mut *context_block },
-          ast.vec(),
+          ArenaVec::new_in(ast),
         ));
         branch_flags.push(if_chain_false_branch_flags(node_shape));
         break;
@@ -221,14 +237,14 @@ fn gen_if_chain<'a>(
   }
 
   let condition_count = conditions.len();
-  let mut selector =
-    ast.expression_numeric_literal(SPAN, condition_count as f64, None, NumberBase::Decimal);
+  let mut selector = Expression::new_numeric_literal(SPAN, condition_count as f64, None, ast);
   for (i, condition) in conditions.into_iter().enumerate().rev() {
-    selector = ast.expression_conditional(
+    selector = Expression::new_conditional_expression(
       SPAN,
       condition,
-      ast.expression_numeric_literal(SPAN, i as f64, None, NumberBase::Decimal),
+      Expression::new_numeric_literal(SPAN, i as f64, None, ast),
       selector,
+      ast,
     );
   }
 
@@ -254,47 +270,67 @@ fn gen_if_chain<'a>(
       }
   });
   let branch_flags = if is_default_branch_flags {
-    ast.expression_null_literal(SPAN)
+    Expression::new_null_literal(SPAN, ast)
   } else {
-    ast.expression_array(
+    Expression::new_array_expression(
       SPAN,
-      ast.vec_from_iter(branch_flags.into_iter().map(|flags| {
-        ast
-          .expression_numeric_literal(SPAN, flags as f64, None, NumberBase::Decimal)
-          .into()
-      })),
+      ArenaVec::from_iter_in(
+        branch_flags
+          .into_iter()
+          .map(|flags| Expression::new_numeric_literal(SPAN, flags as f64, None, ast).into()),
+        ast,
+      ),
+      ast,
     )
   };
 
-  let expression = ast.expression_call(
+  let expression = Expression::new_call_expression(
     SPAN,
-    ast.expression_identifier(SPAN, ast.str(context.options.helper("_createIfChain"))),
-    NONE,
-    ast.vec_from_iter(
+    Expression::new_identifier(
+      SPAN,
+      Str::from_str_in(context.options.helper("_createIfChain"), ast),
+      ast,
+    ),
+    None,
+    ArenaVec::from_iter_in(
       [
         gen_getter(selector, ast),
-        ast.expression_array(SPAN, ast.vec_from_iter(blocks.into_iter().map(Into::into))),
+        Expression::new_array_expression(
+          SPAN,
+          ArenaVec::from_iter_in(blocks.into_iter().map(Into::into), ast),
+          ast,
+        ),
         branch_flags,
-        ast.expression_numeric_literal(SPAN, flags as f64, None, NumberBase::Decimal),
+        Expression::new_numeric_literal(SPAN, flags as f64, None, ast),
       ]
       .into_iter()
       .map(Into::into),
+      ast,
     ),
     false,
+    ast,
   );
 
-  Statement::VariableDeclaration(ast.alloc_variable_declaration(
+  Statement::VariableDeclaration(VariableDeclaration::boxed(
     SPAN,
     VariableDeclarationKind::Const,
-    ast.vec1(ast.variable_declarator(
-      SPAN,
-      VariableDeclarationKind::Const,
-      ast.binding_pattern_binding_identifier(SPAN, ast.str(&format!("_n{}", id))),
-      NONE,
-      Some(expression),
-      false,
-    )),
+    ArenaVec::from_value_in(
+      VariableDeclarator::new(
+        SPAN,
+        BindingPattern::new_binding_identifier(
+          SPAN,
+          Str::from_str_in(&format!("_n{}", id), ast),
+          ast,
+        ),
+        None,
+        Some(expression),
+        false,
+        ast,
+      ),
+      ast,
+    ),
     false,
+    ast,
   ))
 }
 

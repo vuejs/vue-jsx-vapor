@@ -1,13 +1,15 @@
+use oxc_allocator::{ArenaVec, GetAllocator, TakeIn};
+use oxc_ast::ast::{
+  ArrayExpressionElement, ArrowFunctionBody, Expression, FormalParameter, FormalParameterKind,
+  FormalParameters, FunctionBody, Statement, Str,
+};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::mem::{self};
 use std::rc::Rc;
 
 use napi::Either;
-use oxc_ast::NONE;
-use oxc_ast::ast::{
-  ArrayExpressionElement, Expression, FormalParameter, FormalParameterKind, Statement,
-};
+
 use oxc_span::SPAN;
 
 use crate::generate::CodegenContext;
@@ -25,18 +27,25 @@ pub fn gen_block<'a>(
   args: oxc_allocator::Vec<'a, FormalParameter<'a>>,
 ) -> Expression<'a> {
   let ast = context.ast;
-  ast.expression_arrow_function(
+  Expression::new_arrow_function_expression(
     SPAN,
     false,
-    false,
-    NONE,
-    ast.alloc_formal_parameters(SPAN, FormalParameterKind::ArrowFormalParameters, args, NONE),
-    NONE,
-    ast.alloc_function_body(
+    None,
+    FormalParameters::boxed(
       SPAN,
-      ast.vec(),
-      gen_block_content(Some(oper), context, context_block, None),
+      FormalParameterKind::ArrowFormalParameters,
+      args,
+      None,
+      ast,
     ),
+    None,
+    ArrowFunctionBody::FunctionBody(FunctionBody::boxed(
+      SPAN,
+      ArenaVec::new_in(ast),
+      gen_block_content(Some(oper), context, context_block, None),
+      ast,
+    )),
+    ast,
   )
 }
 
@@ -52,8 +61,8 @@ pub fn gen_block_content<'a>(
   context_block: &'a mut BlockIRNode<'a>,
   gen_effects_extra_frag: GenEffectsExtraFrag<'a>,
 ) -> oxc_allocator::Vec<'a, Statement<'a>> {
-  let ast = &context.ast;
-  let mut statements = ast.vec();
+  let ast = context.ast;
+  let mut statements = ArenaVec::new_in(ast);
   let mut reset_block = None;
   let context_block = context_block as *mut BlockIRNode;
   if let Some(block) = block {
@@ -167,22 +176,21 @@ pub fn gen_block_content<'a>(
   ));
 
   let mut return_nodes = unsafe { &mut *context_block }.returns.iter().map(|n| {
-    ast
-      .expression_identifier(SPAN, ast.str(&format!("_n{n}")))
-      .into()
+    Expression::new_identifier(SPAN, Str::from_str_in(&format!("_n{n}"), ast), ast).into()
   });
-  statements.push(ast.statement_return(
+  statements.push(Statement::new_return_statement(
     SPAN,
     Some(
       if return_nodes.len() == 1
         && let Some(node) = return_nodes.next()
         && let ArrayExpressionElement::Identifier(node) = node
       {
-        ast.expression_identifier(SPAN, node.name)
+        Expression::new_identifier(SPAN, node.name, ast)
       } else {
-        ast.expression_array(SPAN, ast.vec_from_iter(return_nodes))
+        Expression::new_array_expression(SPAN, ArenaVec::from_iter_in(return_nodes, ast), ast)
       },
     ),
+    ast,
   ));
 
   if let Some(reset_block) = reset_block {
@@ -196,50 +204,78 @@ fn gen_effects<'a>(
   context: &'a CodegenContext<'a>,
   context_block: *mut BlockIRNode<'a>,
 ) -> Option<Statement<'a>> {
-  let ast = &context.ast;
-  let mut statements = ast.vec();
-  let mut operations_count = 0;
+  let ast = context.ast;
+  let mut statements = ArenaVec::new_in(ast);
 
   for effect in effects {
-    operations_count += effect.operations.len();
     gen_operations(&mut statements, effect.operations, None, context, unsafe {
       &mut *context_block
     });
   }
 
-  if operations_count > 0 {
-    Some(
-      ast.statement_expression(
-        SPAN,
-        ast.expression_call(
-          SPAN,
-          ast.expression_identifier(SPAN, ast.str(context.options.helper("_renderEffect"))),
-          NONE,
-          ast.vec1(
-            ast
-              .expression_arrow_function(
-                SPAN,
-                operations_count == 1,
-                false,
-                NONE,
-                ast.formal_parameters(
-                  SPAN,
-                  FormalParameterKind::ArrowFormalParameters,
-                  ast.vec(),
-                  NONE,
-                ),
-                NONE,
-                ast.function_body(SPAN, ast.vec(), statements),
-              )
-              .into(),
-          ),
-          false,
-        ),
-      ),
-    )
-  } else {
-    None
+  if statements.is_empty() {
+    return None;
   }
+
+  // A lone expression statement reads better as a concise body (`() => expr`).
+  // Anything else stays a block. Note this keys on the *statement* count, not on
+  // the operation count: one operation can emit several statements, and printing
+  // only the first of them would silently drop the rest.
+  let body = if statements.len() == 1 {
+    let only = statements.drain(..).next();
+    match only {
+      Some(Statement::ExpressionStatement(mut stmt)) => {
+        ArrowFunctionBody::from(stmt.expression.take_in(&ast.allocator()))
+      }
+      only => ArrowFunctionBody::FunctionBody(FunctionBody::boxed(
+        SPAN,
+        ArenaVec::new_in(ast),
+        ArenaVec::from_iter_in(only, ast),
+        ast,
+      )),
+    }
+  } else {
+    ArrowFunctionBody::FunctionBody(FunctionBody::boxed(
+      SPAN,
+      ArenaVec::new_in(ast),
+      statements,
+      ast,
+    ))
+  };
+  Some(Statement::new_expression_statement(
+    SPAN,
+    Expression::new_call_expression(
+      SPAN,
+      Expression::new_identifier(
+        SPAN,
+        Str::from_str_in(context.options.helper("_renderEffect"), ast),
+        ast,
+      ),
+      None,
+      ArenaVec::from_value_in(
+        Expression::new_arrow_function_expression(
+          SPAN,
+          false,
+          None,
+          FormalParameters::boxed(
+            SPAN,
+            FormalParameterKind::ArrowFormalParameters,
+            ArenaVec::new_in(ast),
+              None,
+              ast,
+            ),
+            None,
+            body,
+            ast,
+          )
+          .into(),
+          ast,
+        ),
+        false,
+      ast,
+    ),
+    ast,
+  ))
 }
 
 // Marks the root operations of a slot block that has no stable root, and

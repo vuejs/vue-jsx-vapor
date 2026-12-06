@@ -1,6 +1,6 @@
+use oxc_ast::ast::{Expression, JSXAttribute, JSXAttributeValue, JSXElement, Str};
 use std::borrow::Cow;
 
-use oxc_ast::ast::{JSXAttribute, JSXAttributeValue, JSXElement};
 use oxc_span::{GetSpan, SPAN};
 
 use crate::{
@@ -39,7 +39,7 @@ pub fn transform_v_model<'a>(
       key: if let Some(arg) = dir.arg {
         arg
       } else {
-        ast.expression_string_literal(SPAN, ast.str("modelValue"), None)
+        Expression::new_string_literal(SPAN, Str::new_const("modelValue"), None, ast)
       },
       value: dir.exp.unwrap(),
       to_display_string: false,
@@ -67,7 +67,7 @@ pub fn transform_v_model<'a>(
           // type={foo}
           model_type = "dynamic"
         } else if let Some(JSXAttributeValue::StringLiteral(value)) = value {
-          match value.value.as_str() {
+          match value.value.as_str().unwrap_or_default() {
             "radio" => model_type = "radio",
             "checkbox" => model_type = "checkbox",
             "file" => {

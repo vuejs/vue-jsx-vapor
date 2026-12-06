@@ -1,10 +1,8 @@
-use oxc_allocator::CloneIn;
-use oxc_ast::{
-  NONE,
-  ast::{
-    AssignmentOperator, AssignmentTarget, BinaryOperator, Expression, FormalParameterKind,
-    JSXAttribute, JSXAttributeValue, JSXElement, ObjectPropertyKind, PropertyKey, PropertyKind,
-  },
+use oxc_allocator::{ArenaVec, CloneIn, GetAllocator};
+use oxc_ast::ast::{
+  AssignmentOperator, AssignmentTarget, BinaryOperator, BindingPattern, Expression,
+  FormalParameter, FormalParameterKind, FormalParameters, IdentifierReference, JSXAttribute,
+  JSXAttributeValue, JSXElement, ObjectPropertyKind, PropertyKey, Str,
 };
 use oxc_span::{GetSpan, SPAN, Span};
 
@@ -23,7 +21,7 @@ pub fn transform_v_model<'a>(
   node: &JSXElement<'a>,
   context: &'a TransformContext<'a>,
 ) -> Option<DirectiveTransformResult<'a>> {
-  let ast = &context.ast;
+  let ast = context.ast;
   let dir_ref = _dir as *mut JSXAttribute;
   let Some(exp) = &mut unsafe { &mut *dir_ref }.value else {
     context.options.on_error.as_ref()(ErrorCodes::VModelNoExpression.message(), _dir.span);
@@ -54,62 +52,76 @@ pub fn transform_v_model<'a>(
   let is_component = is_custom_element || directives.is_component;
 
   let arg_is_some = dir.arg.is_some();
-  let mut computed = false;
 
   let prop_name = if let Some(arg) = dir.arg.as_ref() {
-    arg.clone_in(context.allocator).into()
+    // `v-model:foo` names a static prop, `v-model:[foo]` has to stay computed.
+    // Only `dir.is_static` can tell them apart — the expression itself is the
+    // same node either way.
+    match arg {
+      Expression::StringLiteral(literal) if dir.is_static => {
+        PropertyKey::StaticStringLiteral(literal.clone_in(context.allocator))
+      }
+      arg => arg.clone_in(context.allocator).into(),
+    }
   } else {
-    ast.property_key_static_identifier(Span::new(dir.span.start, dir.span.start + 7), "modelValue")
+    PropertyKey::new_static_identifier(
+      Span::new(dir.span.start, dir.span.start + 7),
+      "modelValue",
+      ast,
+    )
   };
 
   // modelModifiers: { foo: true, "bar-baz": true }
-  let modfiiers = if !dir.modifiers.is_empty() && is_component {
+  let modifiers = if !dir.modifiers.is_empty() && is_component {
     let modifiers = dir.modifiers.iter().map(|modifier| {
-      ast.object_property_kind_object_property(
+      ObjectPropertyKind::new_object_property(
         SPAN,
-        PropertyKind::Init,
-        ast.property_key_static_identifier(
+        PropertyKey::new_static_identifier(
           SPAN,
-          ast.str(&if is_simple_identifier(modifier) {
-            modifier.clone()
-          } else {
-            format!("\"{}\"", modifier)
-          }),
+          Str::from_str_in(
+            &if is_simple_identifier(modifier) {
+              modifier.clone()
+            } else {
+              format!("\"{}\"", modifier)
+            },
+            ast,
+          ),
+          ast,
         ),
-        ast.expression_boolean_literal(SPAN, true),
+        Expression::new_boolean_literal(SPAN, true, ast),
         false,
-        false,
-        false,
+        ast,
       )
     });
     let modifiers_key = if let Some(arg) = dir.arg.as_ref() {
       if let Expression::StringLiteral(arg) = arg {
-        ast.property_key_static_identifier(SPAN, ast.str(&get_modifier_prop_name(&arg.value)))
+        PropertyKey::new_static_identifier(
+          SPAN,
+          Str::from_str_in(
+            &get_modifier_prop_name(arg.value.as_str().unwrap_or_default()),
+            ast,
+          ),
+          ast,
+        )
       } else {
-        computed = true;
-        ast
-          .expression_binary(
-            SPAN,
-            prop_name
-              .as_expression()
-              .unwrap()
-              .clone_in(context.allocator),
-            BinaryOperator::Addition,
-            ast.expression_string_literal(SPAN, "modifiers", None),
-          )
-          .into()
+        Expression::new_binary_expression(
+          SPAN,
+          arg.clone_in(context.allocator),
+          BinaryOperator::Addition,
+          Expression::new_string_literal(SPAN, "modifiers", None, ast),
+          ast,
+        )
+        .into()
       }
     } else {
-      ast.property_key_static_identifier(SPAN, "modelModifiers")
+      PropertyKey::new_static_identifier(SPAN, "modelModifiers", ast)
     };
-    Some(ast.object_property_kind_object_property(
+    Some(ObjectPropertyKind::new_object_property(
       SPAN,
-      PropertyKind::Init,
       modifiers_key,
-      ast.expression_object(SPAN, ast.vec_from_iter(modifiers)),
+      Expression::new_object_expression(SPAN, ArenaVec::from_iter_in(modifiers, ast), ast),
       false,
-      false,
-      computed,
+      ast,
     ))
   } else {
     None
@@ -117,66 +129,73 @@ pub fn transform_v_model<'a>(
 
   let event_name = if let Some(arg) = dir.arg.as_ref() {
     if let Expression::StringLiteral(_) = arg {
-      ast.property_key_static_identifier(
+      PropertyKey::new_static_identifier(
         SPAN,
-        ast.str(&format!("\"onUpdate:{}\"", prop_name.name().unwrap())),
+        Str::from_str_in(
+          &format!(
+            "\"onUpdate:{}\"",
+            prop_name
+              .name()
+              .and_then(|name| name.into_cow_str())
+              .unwrap_or_default()
+          ),
+          ast,
+        ),
+        ast,
       )
     } else {
-      computed = true;
-      ast
-        .expression_binary(
-          SPAN,
-          ast.expression_string_literal(SPAN, "onUpdate:", None),
-          BinaryOperator::Addition,
-          prop_name
-            .as_expression()
-            .unwrap()
-            .clone_in(context.allocator),
-        )
-        .into()
+      Expression::new_binary_expression(
+        SPAN,
+        Expression::new_string_literal(SPAN, "onUpdate:", None, ast),
+        BinaryOperator::Addition,
+        arg.clone_in(context.allocator),
+        ast,
+      )
+      .into()
     }
   } else {
-    ast.property_key_static_identifier(SPAN, "\"onUpdate:modelValue\"")
+    PropertyKey::new_static_identifier(SPAN, "\"onUpdate:modelValue\"", ast)
   };
 
-  let mut assignment_exp = ast.expression_arrow_function(
+  let mut assignment_exp = Expression::new_arrow_function_expression(
     SPAN,
-    true,
     false,
-    NONE,
-    ast.formal_parameters(
+    None,
+    FormalParameters::boxed(
       SPAN,
       FormalParameterKind::ArrowFormalParameters,
-      ast.vec1(
-        ast.plain_formal_parameter(SPAN, ast.binding_pattern_binding_identifier(SPAN, "$event")),
-      ),
-      NONE,
-    ),
-    NONE,
-    ast.function_body(
-      SPAN,
-      ast.vec(),
-      ast.vec1(ast.statement_expression(
-        SPAN,
-        ast.expression_assignment(
+      ArenaVec::from_value_in(
+        FormalParameter::new_plain(
           SPAN,
-          AssignmentOperator::Assign,
-          match exp.get_inner_expression() {
-            Expression::Identifier(exp) => AssignmentTarget::AssignmentTargetIdentifier(
-              ast.alloc_identifier_reference(exp.span, exp.name),
-            ),
-            Expression::StaticMemberExpression(exp) => {
-              AssignmentTarget::StaticMemberExpression(exp.clone_in(context.allocator))
-            }
-            Expression::ComputedMemberExpression(exp) => {
-              AssignmentTarget::ComputedMemberExpression(exp.clone_in(context.allocator))
-            }
-            _ => unimplemented!(),
-          },
-          ast.expression_identifier(SPAN, "$event"),
+          BindingPattern::new_binding_identifier(SPAN, "$event", ast),
+          ast,
         ),
-      )),
+        ast,
+      ),
+      None,
+      ast,
     ),
+    None,
+    (Expression::new_assignment_expression(
+      SPAN,
+      AssignmentOperator::Assign,
+      match exp.get_inner_expression() {
+        Expression::Identifier(exp) => AssignmentTarget::AssignmentTargetIdentifier(
+          IdentifierReference::boxed(exp.span, exp.name, ast),
+        ),
+        Expression::StaticMemberExpression(exp) => {
+          AssignmentTarget::StaticMemberExpression(exp.clone_in(context.allocator))
+        }
+        Expression::ComputedMemberExpression(exp) => {
+          AssignmentTarget::ComputedMemberExpression(exp.clone_in(context.allocator))
+        }
+        _ => unimplemented!(),
+      },
+      Expression::new_identifier(SPAN, "$event", ast),
+      ast,
+    ))
+    .into(),
+    ast,
   );
 
   // cache v-model handler if applicable (when it's not a computed member expression)
@@ -185,40 +204,34 @@ pub fn transform_v_model<'a>(
   }
 
   let mut props = vec![
-    ast.object_property_kind_object_property(
+    ObjectPropertyKind::new_object_property(
       SPAN,
-      PropertyKind::Init,
       if let PropertyKey::StaticIdentifier(name) = &prop_name
         && !is_simple_identifier(&name.name)
       {
-        ast.property_key_static_identifier(name.span, ast.str(&format!("\"{}\"", name.name)))
+        PropertyKey::new_static_identifier(
+          name.span,
+          Str::from_str_in(&format!("\"{}\"", name.name), ast),
+          ast,
+        )
       } else {
         prop_name
       },
       if is_component {
         exp
       } else {
-        let cloned = exp.clone_in(ast.allocator);
+        let cloned = exp.clone_in(ast.allocator());
         dir.exp = Some(exp);
         cloned
       },
       false,
-      false,
-      computed,
+      ast,
     ),
-    ast.object_property_kind_object_property(
-      SPAN,
-      PropertyKind::Init,
-      event_name,
-      assignment_exp,
-      false,
-      false,
-      computed,
-    ),
+    ObjectPropertyKind::new_object_property(SPAN, event_name, assignment_exp, false, ast),
   ];
 
-  if let Some(modfiiers) = modfiiers {
-    props.push(modfiiers)
+  if let Some(modifiers) = modifiers {
+    props.push(modifiers)
   }
 
   if is_component {
@@ -244,7 +257,7 @@ pub fn transform_v_model<'a>(
           // type={foo}
           directive_to_use = "_vModelDynamic"
         } else if let Some(JSXAttributeValue::StringLiteral(value)) = value {
-          match value.value.as_str() {
+          match value.value.as_str().unwrap_or_default() {
             "radio" => directive_to_use = "_vModelRadio",
             "checkbox" => directive_to_use = "_vModelCheckbox",
             "file" => {

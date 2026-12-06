@@ -1,8 +1,9 @@
+use oxc_ast::ast::{ConditionalExpression, Expression, JSXChild, Str};
 use std::{borrow::Cow, collections::HashSet};
 
 use napi::Either;
-use oxc_allocator::TakeIn;
-use oxc_ast::ast::{ConditionalExpression, Expression, JSXChild};
+use oxc_allocator::{GetAllocator, TakeIn};
+
 use oxc_span::{GetSpan, SPAN};
 
 use crate::{
@@ -326,11 +327,12 @@ fn process_text_container<'a>(
       // A single text node, like the `textContent` write it stands in for.
       let values = match text {
         Some(text) => {
-          vec![
-            context
-              .ast
-              .expression_string_literal(SPAN, context.ast.str(&text), None),
-          ]
+          vec![Expression::new_string_literal(
+            SPAN,
+            Str::from_str_in(&text, context.ast),
+            None,
+            context.ast,
+          )]
         }
         None => values,
       };
@@ -387,13 +389,16 @@ fn process_text_like_expressions<'a>(
       JSXChild::ExpressionContainer(node) => node
         .expression
         .to_expression_mut()
-        .take_in(context.allocator),
-      JSXChild::Text(node) => {
-        ast.expression_string_literal(node.span, ast.str(&resolve_jsx_text(node)), None)
-      }
-      JSXChild::Element(node) => Expression::JSXElement(node.take_in_box(context.allocator)),
-      JSXChild::Fragment(node) => Expression::JSXFragment(node.take_in_box(context.allocator)),
-      JSXChild::Spread(node) => node.expression.take_in(ast.allocator),
+        .take_in(&context.allocator),
+      JSXChild::Text(node) => Expression::new_string_literal(
+        node.span,
+        Str::from_str_in(&resolve_jsx_text(node), ast),
+        None,
+        ast,
+      ),
+      JSXChild::Element(node) => Expression::JSXElement(node.take_in_box(&context.allocator)),
+      JSXChild::Fragment(node) => Expression::JSXFragment(node.take_in_box(&context.allocator)),
+      JSXChild::Spread(node) => node.expression.take_in(&ast.allocator()),
     });
   }
   values
@@ -411,12 +416,12 @@ pub fn process_conditional_expression<'a>(
     .consequent
     .without_parentheses_mut()
     .get_inner_expression_mut()
-    .take_in(context.allocator);
+    .take_in(&context.allocator);
   let alternate = node
     .alternate
     .without_parentheses_mut()
     .get_inner_expression_mut()
-    .take_in(context.allocator);
+    .take_in(&context.allocator);
 
   let dynamic = &mut context_block.dynamic;
   dynamic.flags = dynamic.flags | DynamicFlag::NonTemplate as i32 | DynamicFlag::Insert as i32;
@@ -431,7 +436,7 @@ pub fn process_conditional_expression<'a>(
   );
 
   let is_const_test = is_constant_node(test);
-  let test = test.take_in(context.allocator);
+  let test = test.take_in(&context.allocator);
   let allow_no_scope = context_block.root;
   Box::new(move || {
     let block = exit_block();
@@ -489,7 +494,7 @@ fn set_negative<'a>(
         .consequent
         .without_parentheses_mut()
         .get_inner_expression_mut()
-        .take_in(context.allocator),
+        .take_in(&context.allocator),
       false,
       Some(parent_node),
     );
@@ -500,7 +505,7 @@ fn set_negative<'a>(
       id: -1,
       block_shape: VaporBlockShape::Empty as i32,
       once: *context.in_v_once.borrow() || is_constant_node(test),
-      condition: test.take_in(context.allocator),
+      condition: test.take_in(&context.allocator),
       positive: block,
       index: context.next_if_index(1),
       negative: None,
@@ -512,7 +517,7 @@ fn set_negative<'a>(
       slot_root: false,
     };
     set_negative(
-      unsafe { &mut *node }.alternate.take_in(context.allocator),
+      unsafe { &mut *node }.alternate.take_in(&context.allocator),
       &mut negative,
       context_node,
       context,
@@ -525,7 +530,7 @@ fn set_negative<'a>(
     let exit_block = context.create_block(
       context_node,
       unsafe { &mut *block },
-      node.take_in(context.allocator),
+      node.take_in(&context.allocator),
       false,
       Some(parent_node),
     );

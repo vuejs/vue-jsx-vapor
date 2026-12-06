@@ -2,7 +2,7 @@ use common::{
   directive::Directives, error::ErrorCodes, expression::jsx_attribute_value_to_expression,
   text::is_empty_text,
 };
-use oxc_ast::ast::{JSXAttribute, JSXElement};
+use oxc_ast::ast::{Expression, JSXAttribute, JSXElement, Str};
 
 use crate::{
   ir::index::{BlockIRNode, OperationNode, SetHtmlIRNode},
@@ -32,9 +32,7 @@ pub fn transform_v_html<'a>(
 
   if directives.is_component && !directives.is_custom_element {
     return Some(DirectiveTransformResult::new(
-      context
-        .ast
-        .expression_string_literal(dir.span, context.ast.str("innerHTML"), None),
+      Expression::new_string_literal(dir.span, Str::new_const("innerHTML"), None, context.ast),
       exp,
       None,
     ));

@@ -1,11 +1,9 @@
 use napi::bindgen_prelude::Either3;
-use oxc_allocator::TakeIn;
-use oxc_ast::{
-  NONE,
-  ast::{
-    ConditionalExpression, Expression, JSXChild, NumberBase, ObjectPropertyKind, PropertyKind,
-  },
+use oxc_allocator::{ArenaBox, ArenaVec, TakeIn};
+use oxc_ast::ast::{
+  ConditionalExpression, Expression, JSXChild, ObjectProperty, ObjectPropertyKind, PropertyKey, Str,
 };
+
 use oxc_span::{GetSpan, SPAN};
 
 use crate::{
@@ -32,7 +30,7 @@ pub unsafe fn transform_text<'a>(
   context_node: *mut JSXChild<'a>,
   context: &'a TransformContext<'a>,
 ) -> Option<Box<dyn FnOnce() + 'a>> {
-  let ast = &context.ast;
+  let ast = context.ast;
   let node = unsafe { &mut *context_node };
   let is_component = directives.is_component;
   let is_template = directives.is_template;
@@ -88,17 +86,21 @@ pub unsafe fn transform_text<'a>(
     // runtime normalization.
     for child in children.iter_mut() {
       if is_text_like(child) {
-        let mut call_args = ast.vec();
+        let mut call_args = ArenaVec::new_in(ast);
         // createTextVNode defaults to single whitespace, so if it is a
         // single space the code could be an empty call to save bytes
         if let JSXChild::Text(child) = child {
           if child.value.trim().is_empty() {
-            call_args.push(ast.expression_string_literal(SPAN, " ", None).into())
+            call_args.push(Expression::new_string_literal(SPAN, " ", None, ast).into())
           } else {
             call_args.push(
-              ast
-                .expression_string_literal(SPAN, ast.str(&resolve_jsx_text(child)), None)
-                .into(),
+              Expression::new_string_literal(
+                SPAN,
+                Str::from_str_in(&resolve_jsx_text(child), ast),
+                None,
+                ast,
+              )
+              .into(),
             )
           }
         } else if let JSXChild::ExpressionContainer(child) = child
@@ -128,12 +130,17 @@ pub unsafe fn transform_text<'a>(
         };
         context.codegen_map.borrow_mut().insert(
           child.span(),
-          NodeTypes::TextCallNode(ast.expression_call(
+          NodeTypes::TextCallNode(Expression::new_call_expression(
             child.span(),
-            ast.expression_identifier(SPAN, ast.str(context.options.helper("_normalizeVNode"))),
-            NONE,
+            Expression::new_identifier(
+              SPAN,
+              Str::from_str_in(context.options.helper("_normalizeVNode"), ast),
+              ast,
+            ),
+            None,
             call_args,
             false,
+            ast,
           )),
         );
       }
@@ -167,35 +174,38 @@ fn transform_branch<'a>(
   parent: &mut JSXChild<'a>,
   context: &'a TransformContext<'a>,
 ) {
-  let ast = &context.ast;
+  let ast = context.ast;
   let exp = exp.without_parentheses_mut().get_inner_expression_mut();
   if exp.is_literal() || exp.evaluate_to_undefined() {
-    *exp = ast.expression_call(
+    *exp = Expression::new_call_expression(
       SPAN,
-      ast.expression_identifier(SPAN, ast.str(context.options.helper("_normalizeVNode"))),
-      NONE,
-      ast.vec1(gen_getter(exp.take_in(context.allocator), ast).into()),
+      Expression::new_identifier(
+        SPAN,
+        Str::from_str_in(context.options.helper("_normalizeVNode"), ast),
+        ast,
+      ),
+      None,
+      ArenaVec::from_value_in(gen_getter(exp.take_in(&context.allocator), ast).into(), ast),
       false,
+      ast,
     );
     return;
   }
   let span = exp.span();
   let mut branch = if let Expression::JSXElement(branch) = exp {
-    JSXChild::Element(branch.take_in_box(context.allocator))
+    JSXChild::Element(branch.take_in_box(&context.allocator))
   } else {
-    context.wrap_fragment(exp.take_in(context.allocator), span)
+    context.wrap_fragment(exp.take_in(&context.allocator), span)
   };
   unsafe {
     context.transform_node(&mut branch, Some(parent));
     let codegen_map = &mut context.codegen_map.borrow_mut();
-    let key_property = ast.object_property(
+    let key_property = ObjectProperty::new(
       SPAN,
-      PropertyKind::Init,
-      ast.property_key_static_identifier(SPAN, "key"),
-      ast.expression_numeric_literal(SPAN, key as f64, None, NumberBase::Decimal),
+      PropertyKey::new_static_identifier(SPAN, "key", ast),
+      Expression::new_numeric_literal(SPAN, key as f64, None, ast),
       false,
-      false,
-      false,
+      ast,
     );
     if let Some(mut codegen) = codegen_map.remove(&span) {
       let key_property = inject_prop(&mut codegen, key_property, context);
@@ -204,7 +214,7 @@ fn transform_branch<'a>(
           vnode_call.is_block = true;
           cache_static_children(
             None,
-            &mut ast.vec1(branch),
+            &mut ArenaVec::from_value_in(branch, ast),
             context,
             codegen_map,
             NsContext::default(),
@@ -216,13 +226,19 @@ fn transform_branch<'a>(
             context.gen_vnode_call(
               VNodeCall {
                 tag: context.options.helper("_Fragment"),
-                props: Some(ast.expression_object(
+                props: Some(Expression::new_object_expression(
                   SPAN,
-                  ast.vec1(ObjectPropertyKind::ObjectProperty(ast.alloc(key_property))),
+                  ArenaVec::from_value_in(
+                    ObjectPropertyKind::ObjectProperty(ArenaBox::new_in(key_property, ast)),
+                    ast,
+                  ),
+                  ast,
                 )),
-                children: Some(Either3::C(
-                  ast.expression_array(SPAN, ast.vec1(cache_exp.into())),
-                )),
+                children: Some(Either3::C(Expression::new_array_expression(
+                  SPAN,
+                  ArenaVec::from_value_in(cache_exp.into(), ast),
+                  ast,
+                ))),
                 patch_flag: Some(PatchFlags::StableFragment as i32),
                 directives: None,
                 dynamic_props: None,

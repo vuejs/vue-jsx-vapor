@@ -1,6 +1,6 @@
-use oxc_ast::NONE;
-use oxc_ast::ast::Expression;
-use oxc_ast::ast::FormalParameterKind;
+use oxc_allocator::ArenaVec;
+use oxc_ast::ast::{Expression, FormalParameterKind, FormalParameters, Str};
+
 use oxc_span::SPAN;
 
 use crate::generate::CodegenContext;
@@ -11,41 +11,41 @@ pub fn gen_v_show<'a>(
   oper: DirectiveIRNode<'a>,
   context: &'a CodegenContext<'a>,
 ) -> Expression<'a> {
-  let ast = &context.ast;
+  let ast = context.ast;
   let DirectiveIRNode { dir, element, .. } = oper;
 
-  ast.expression_call(
+  Expression::new_call_expression(
     SPAN,
-    ast.expression_identifier(SPAN, ast.str(context.options.helper("_applyVShow"))),
-    NONE,
-    ast.vec_from_array([
-      ast
-        .expression_identifier(SPAN, ast.str(&format!("_n{element}")))
-        .into(),
-      ast
-        .expression_arrow_function(
+    Expression::new_identifier(
+      SPAN,
+      Str::from_str_in(context.options.helper("_applyVShow"), ast),
+      ast,
+    ),
+    None,
+    ArenaVec::from_array_in(
+      [
+        Expression::new_identifier(SPAN, Str::from_str_in(&format!("_n{element}"), ast), ast)
+          .into(),
+        Expression::new_arrow_function_expression(
           SPAN,
-          true,
           false,
-          NONE,
-          ast.formal_parameters(
+          None,
+          FormalParameters::boxed(
             SPAN,
             FormalParameterKind::ArrowFormalParameters,
-            ast.vec(),
-            NONE,
+            ArenaVec::new_in(ast),
+            None,
+            ast,
           ),
-          NONE,
-          ast.function_body(
-            SPAN,
-            ast.vec(),
-            ast.vec1(
-              ast
-                .statement_expression(SPAN, gen_expression(dir.exp.unwrap(), context, None, false)),
-            ),
-          ),
+          None,
+          (gen_expression(dir.exp.unwrap(), context, None, false)).into(),
+          ast,
         )
         .into(),
-    ]),
+      ],
+      ast,
+    ),
     false,
+    ast,
   )
 }

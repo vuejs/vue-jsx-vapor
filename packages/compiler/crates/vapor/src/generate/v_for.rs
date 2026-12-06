@@ -1,3 +1,10 @@
+use oxc_allocator::{ArenaVec, CloneIn, GetAllocator};
+use oxc_ast::ast::{
+  Argument, ArrowFunctionBody, ArrowFunctionExpression, BinaryExpression, BinaryOperator,
+  BindingPattern, Expression, FormalParameter, FormalParameterKind, FormalParameters, FunctionBody,
+  IdentifierName, MemberExpression, Statement, Str, VariableDeclaration, VariableDeclarationKind,
+  VariableDeclarator,
+};
 use std::{collections::HashMap, mem};
 
 use common::{
@@ -5,14 +12,7 @@ use common::{
   patch_flag::VaporVForFlags,
   walk::WalkIdentifiers,
 };
-use oxc_allocator::CloneIn;
-use oxc_ast::{
-  NONE,
-  ast::{
-    Argument, BinaryExpression, BinaryOperator, Expression, FormalParameterKind, NumberBase,
-    Statement, VariableDeclarationKind,
-  },
-};
+
 use oxc_ast_visit::Visit;
 use oxc_span::{GetSpan, SPAN, Span};
 
@@ -29,7 +29,7 @@ pub fn gen_for<'a>(
   context: &'a CodegenContext<'a>,
   context_block: &'a mut BlockIRNode<'a>,
 ) {
-  let ast = &context.ast;
+  let ast = context.ast;
   let ForIRNode {
     source,
     mut value,
@@ -55,14 +55,14 @@ pub fn gen_for<'a>(
   let item_var = format!("_for_item{depth}");
   let mut id_map = context.parse_value_destructure(
     value.as_mut(),
-    ast
-      .member_expression_static(
-        SPAN,
-        ast.expression_identifier(SPAN, ast.str(&item_var)),
-        ast.identifier_name(SPAN, "value"),
-        false,
-      )
-      .into(),
+    MemberExpression::new_static_member_expression(
+      SPAN,
+      Expression::new_identifier(SPAN, Str::from_str_in(&item_var, ast), ast),
+      IdentifierName::new(SPAN, "value", ast),
+      false,
+      ast,
+    )
+    .into(),
   );
 
   let mut args: Vec<String> = vec![];
@@ -73,14 +73,14 @@ pub fn gen_for<'a>(
     id_map.extend(
       context.parse_value_destructure(
         key.as_mut(),
-        ast
-          .member_expression_static(
-            key_span,
-            ast.expression_identifier(SPAN, ast.str(&key_var)),
-            ast.identifier_name(SPAN, "value"),
-            false,
-          )
-          .into(),
+        MemberExpression::new_static_member_expression(
+          key_span,
+          Expression::new_identifier(SPAN, Str::from_str_in(&key_var, ast), ast),
+          IdentifierName::new(SPAN, "value", ast),
+          false,
+          ast,
+        )
+        .into(),
       ),
     );
     args.push(key_var);
@@ -90,14 +90,14 @@ pub fn gen_for<'a>(
     id_map.extend(
       context.parse_value_destructure(
         index.as_mut(),
-        ast
-          .member_expression_static(
-            index_span,
-            ast.expression_identifier(SPAN, ast.str(&index_var)),
-            ast.identifier_name(SPAN, "value"),
-            false,
-          )
-          .into(),
+        MemberExpression::new_static_member_expression(
+          index_span,
+          Expression::new_identifier(SPAN, Str::from_str_in(&index_var, ast), ast),
+          IdentifierName::new(SPAN, "value", ast),
+          false,
+          ast,
+        )
+        .into(),
       ),
     );
     args.push(index_var);
@@ -112,69 +112,83 @@ pub fn gen_for<'a>(
     .map(|id| (*id, None))
     .collect::<HashMap<_, _>>();
   let key_prop_for_effects = if !selector_patterns.is_empty() {
-    key_prop.as_ref().map(|expr| expr.clone_in(ast.allocator))
+    key_prop.as_ref().map(|expr| expr.clone_in(ast.allocator()))
   } else {
     None
   };
-  let mut selector_declarations = ast.vec();
+  let mut selector_declarations = ArenaVec::new_in(ast);
 
   let selector_patterns_len = selector_patterns.len();
-  let mut on_reset_calls = ast.vec();
+  let mut on_reset_calls = ArenaVec::new_in(ast);
   for (i, selector) in selector_patterns.into_iter().enumerate() {
-    let selector_name = ast.str(&if selector_patterns_len > 1 {
-      format!("_selector{id}_{i}")
-    } else {
-      format!("_selector{id}")
-    });
-    selector_declarations.push(Statement::VariableDeclaration(
-      ast.alloc_variable_declaration(
-        SPAN,
-        VariableDeclarationKind::Const,
-        ast.vec1(ast.variable_declarator(
+    let selector_name = Str::from_str_in(
+      &if selector_patterns_len > 1 {
+        format!("_selector{id}_{i}")
+      } else {
+        format!("_selector{id}")
+      },
+      ast,
+    );
+    selector_declarations.push(Statement::VariableDeclaration(VariableDeclaration::boxed(
+      SPAN,
+      VariableDeclarationKind::Const,
+      ArenaVec::from_value_in(
+        VariableDeclarator::new(
           SPAN,
-          VariableDeclarationKind::Const,
-          ast.binding_pattern_binding_identifier(SPAN, selector_name),
-          NONE,
-          Some(ast.expression_call(
+          BindingPattern::new_binding_identifier(SPAN, selector_name, ast),
+          None,
+          Some(Expression::new_call_expression(
             SPAN,
-            ast.expression_identifier(SPAN, ast.str(context.options.helper("_createSelector"))),
-            NONE,
-            ast.vec1(gen_getter(gen_expression(selector, context, None, false), ast).into()),
+            Expression::new_identifier(
+              SPAN,
+              Str::from_str_in(context.options.helper("_createSelector"), ast),
+              ast,
+            ),
+            None,
+            ArenaVec::from_value_in(
+              gen_getter(gen_expression(selector, context, None, false), ast).into(),
+              ast,
+            ),
             false,
+            ast,
           )),
           false,
-        )),
-        false,
-      ),
-    ));
-    on_reset_calls.push(
-      ast.statement_expression(
-        SPAN,
-        ast.expression_call(
-          SPAN,
-          ast
-            .member_expression_static(
-              SPAN,
-              ast.expression_identifier(SPAN, ast.str(&format!("_n{}", id))),
-              ast.identifier_name(SPAN, "onReset"),
-              false,
-            )
-            .into(),
-          NONE,
-          ast.vec1(
-            ast
-              .member_expression_static(
-                SPAN,
-                ast.expression_identifier(SPAN, selector_name),
-                ast.identifier_name(SPAN, "reset"),
-                false,
-              )
-              .into(),
-          ),
-          false,
+          ast,
         ),
+        ast,
       ),
-    );
+      false,
+      ast,
+    )));
+    on_reset_calls.push(Statement::new_expression_statement(
+      SPAN,
+      Expression::new_call_expression(
+        SPAN,
+        MemberExpression::new_static_member_expression(
+          SPAN,
+          Expression::new_identifier(SPAN, Str::from_str_in(&format!("_n{}", id), ast), ast),
+          IdentifierName::new(SPAN, "onReset", ast),
+          false,
+          ast,
+        )
+        .into(),
+        None,
+        ArenaVec::from_value_in(
+          MemberExpression::new_static_member_expression(
+            SPAN,
+            Expression::new_identifier(SPAN, selector_name, ast),
+            IdentifierName::new(SPAN, "reset", ast),
+            false,
+            ast,
+          )
+          .into(),
+          ast,
+        ),
+        false,
+        ast,
+      ),
+      ast,
+    ));
   }
 
   let fragment_block = is_fragment_block(&render);
@@ -182,26 +196,30 @@ pub fn gen_for<'a>(
 
   let block_fn = context.with_id(
     || {
-      ast.expression_arrow_function(
+      Expression::new_arrow_function_expression(
         SPAN,
         false,
-        false,
-        NONE,
-        ast.formal_parameters(
+        None,
+        FormalParameters::boxed(
           SPAN,
           FormalParameterKind::ArrowFormalParameters,
-          ast.vec_from_iter(args.into_iter().map(|arg| {
-            ast.plain_formal_parameter(
-              SPAN,
-              ast.binding_pattern_binding_identifier(SPAN, ast.str(&arg)),
-            )
-          })),
-          NONE,
+          ArenaVec::from_iter_in(
+            args.into_iter().map(|arg| {
+              FormalParameter::new_plain(
+                SPAN,
+                BindingPattern::new_binding_identifier(SPAN, Str::from_str_in(&arg, ast), ast),
+                ast,
+              )
+            }),
+            ast,
+          ),
+          None,
+          ast,
         ),
-        NONE,
-        ast.function_body(
+        None,
+        ArrowFunctionBody::FunctionBody(FunctionBody::boxed(
           SPAN,
-          ast.vec(),
+          ArenaVec::new_in(ast),
           if !effect_patterns.is_empty() || !key_only_binding_patterns.is_empty() {
             gen_block_content(
               Some(render),
@@ -209,55 +227,68 @@ pub fn gen_for<'a>(
               context_block,
               Some(Box::new(move |statements, context_block| {
                 for (i, effect) in effect_patterns.into_iter().enumerate() {
-                  let mut body = ast.vec();
+                  let mut body = ArenaVec::new_in(ast);
                   for oper in effect.operations {
                     let _context_block = context_block as *mut BlockIRNode;
                     gen_operation(&mut body, oper, context, unsafe { &mut *_context_block });
                   }
-                  statements.push(
-                    ast.statement_expression(
+                  statements.push(Statement::new_expression_statement(
+                    SPAN,
+                    Expression::new_call_expression(
                       SPAN,
-                      ast.expression_call(
+                      Expression::new_identifier(
                         SPAN,
-                        ast.expression_identifier(
-                          SPAN,
-                          ast.str(&if selector_patterns_len > 1 {
+                        Str::from_str_in(
+                          &if selector_patterns_len > 1 {
                             format!("_selector{id}_{i}")
                           } else {
                             format!("_selector{id}")
-                          }),
+                          },
+                          ast,
                         ),
-                        NONE,
-                        ast.vec_from_array([
+                        ast,
+                      ),
+                      None,
+                      ArenaVec::from_array_in(
+                        [
                           gen_expression(
                             key_prop_for_effects
                               .as_ref()
-                              .map(|i| i.clone_in(ast.allocator))
+                              .map(|i| i.clone_in(ast.allocator()))
                               .unwrap(),
                             context,
                             None,
                             false,
                           )
                           .into(),
-                          Argument::ArrowFunctionExpression(ast.alloc_arrow_function_expression(
+                          Argument::ArrowFunctionExpression(ArrowFunctionExpression::boxed(
                             SPAN,
                             false,
-                            false,
-                            NONE,
-                            ast.formal_parameters(
+                            None,
+                            FormalParameters::boxed(
                               SPAN,
                               FormalParameterKind::ArrowFormalParameters,
-                              ast.vec(),
-                              NONE,
+                              ArenaVec::new_in(ast),
+                              None,
+                              ast,
                             ),
-                            NONE,
-                            ast.function_body(SPAN, ast.vec(), body),
+                            None,
+                            ArrowFunctionBody::FunctionBody(FunctionBody::boxed(
+                              SPAN,
+                              ArenaVec::new_in(ast),
+                              body,
+                              ast,
+                            )),
+                            ast,
                           )),
-                        ]),
-                        false,
+                        ],
+                        ast,
                       ),
+                      false,
+                      ast,
                     ),
-                  );
+                    ast,
+                  ));
                 }
 
                 for effect in key_only_binding_patterns {
@@ -271,7 +302,9 @@ pub fn gen_for<'a>(
           } else {
             gen_block_content(Some(render), context, context_block, None)
           },
-        ),
+          ast,
+        )),
+        ast,
       )
     },
     id_map,
@@ -312,73 +345,74 @@ pub fn gen_for<'a>(
       self_id_map,
     );
 
-    Some(ast.expression_arrow_function(
+    Some(Expression::new_arrow_function_expression(
       SPAN,
-      true,
       false,
-      NONE,
-      ast.formal_parameters(
+      None,
+      FormalParameters::boxed(
         SPAN,
         FormalParameterKind::ArrowFormalParameters,
         params,
-        NONE,
+        None,
+        ast,
       ),
-      NONE,
-      ast.function_body(
-        SPAN,
-        ast.vec(),
-        ast.vec1(ast.statement_expression(SPAN, res)),
-      ),
+      None,
+      (res).into(),
+      ast,
     ))
   } else if flags > 0 {
-    Some(ast.expression_identifier(SPAN, "void 0"))
+    Some(Expression::new_identifier(SPAN, "void 0", ast))
   } else {
     None
   };
 
   statements.extend(selector_declarations);
-  statements.push(Statement::VariableDeclaration(
-    ast.alloc_variable_declaration(
-      SPAN,
-      VariableDeclarationKind::Const,
-      ast.vec1(
-        ast.variable_declarator(
+  statements.push(Statement::VariableDeclaration(VariableDeclaration::boxed(
+    SPAN,
+    VariableDeclarationKind::Const,
+    ArenaVec::from_value_in(
+      VariableDeclarator::new(
+        SPAN,
+        BindingPattern::new_binding_identifier(
           SPAN,
-          VariableDeclarationKind::Const,
-          ast.binding_pattern_binding_identifier(SPAN, ast.str(&format!("_n{id}"))),
-          NONE,
-          Some(
-            ast.expression_call(
-              SPAN,
-              ast.expression_identifier(SPAN, ast.str(context.options.helper("_createFor"))),
-              NONE,
-              ast.vec_from_iter(
-                [
-                  Some(source_expr.into()),
-                  Some(block_fn.into()),
-                  gen_callback.map(|i| i.into()),
-                  if flags > 0 {
-                    Some(
-                      ast
-                        .expression_numeric_literal(SPAN, flags as f64, None, NumberBase::Decimal)
-                        .into(),
-                    )
-                  } else {
-                    None
-                  },
-                ]
-                .into_iter()
-                .flatten(),
-              ),
-              false,
-            ),
+          Str::from_str_in(&format!("_n{id}"), ast),
+          ast,
+        ),
+        None,
+        Some(Expression::new_call_expression(
+          SPAN,
+          Expression::new_identifier(
+            SPAN,
+            Str::from_str_in(context.options.helper("_createFor"), ast),
+            ast,
+          ),
+          None,
+          ArenaVec::from_iter_in(
+            [
+              Some(source_expr.into()),
+              Some(block_fn.into()),
+              gen_callback.map(|i| i.into()),
+              if flags > 0 {
+                Some(Expression::new_numeric_literal(SPAN, flags as f64, None, ast).into())
+              } else {
+                None
+              },
+            ]
+            .into_iter()
+            .flatten(),
+            ast,
           ),
           false,
-        ),
+          ast,
+        )),
+        false,
+        ast,
       ),
-      false,
+      ast,
     ),
-  ));
+    false,
+    ast,
+  )));
   statements.extend(on_reset_calls);
 }
 
@@ -505,7 +539,11 @@ fn match_selector_pattern<'a>(
 
     if !has_extra_id {
       let content = selector.span().source_text(context.source_text);
-      return Some(context.ast.expression_identifier(SPAN, content));
+      return Some(Expression::new_identifier(
+        SPAN,
+        Str::from_str_in(content, context.ast),
+        context.ast,
+      ));
     }
   }
   None
@@ -526,7 +564,7 @@ fn analyze_variable_scopes<'a>(
     }),
     context.options,
   )
-  .visit(&ast.clone_in(context.ast.allocator));
+  .visit(&ast.clone_in(context.ast.allocator()));
   has_local
 }
 

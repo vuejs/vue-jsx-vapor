@@ -1,11 +1,9 @@
 use common::{
   directive::Directives, error::ErrorCodes, expression::gen_getter, text::is_empty_text,
 };
-use oxc_allocator::TakeIn;
-use oxc_ast::{
-  NONE,
-  ast::{Expression, JSXChild, JSXElement},
-};
+use oxc_allocator::{ArenaVec, TakeIn};
+use oxc_ast::ast::{Expression, JSXChild, JSXClosingFragment, JSXElement, JSXOpeningFragment, Str};
+
 use oxc_span::{GetSpan, SPAN};
 
 use crate::{
@@ -40,72 +38,80 @@ pub unsafe fn transform_slot_outlet<'a>(
     context,
   );
 
-  let expression = NodeTypes::CacheExpression(
-    ast.expression_call(
+  let expression = NodeTypes::CacheExpression(Expression::new_call_expression(
+    SPAN,
+    Expression::new_identifier(
       SPAN,
-      ast.expression_identifier(SPAN, ast.str(context.options.helper("_renderSlot"))),
-      NONE,
-      ast.vec_from_iter(
-        [
-          Some(
-            ast
-              .expression_identifier(SPAN, {
-                *context.has_slot.borrow_mut() = true;
-                "_slots"
-              })
-              .into(),
-          ),
-          Some(slot_name.into()),
-          if let Some(slot_props) = slot_props {
-            Some(slot_props.into())
-          } else if !node.children.is_empty() {
-            Some(ast.expression_object(SPAN, ast.vec()).into())
-          } else {
-            None
-          },
-          if !is_slots
-            && node
-              .children
-              .iter()
-              .filter(|child| !is_empty_text(child))
-              .count()
-              != 0
-          {
-            let mut fragment = ast.jsx_child_fragment(
-              node_span,
-              ast.jsx_opening_fragment(SPAN),
-              node.children.take_in(context.allocator),
-              ast.jsx_closing_fragment(SPAN),
-            );
-            unsafe {
-              context.transform_node(&mut fragment, Some(&mut *context_node));
-            }
-            let codegen_map = &mut context.codegen_map.borrow_mut();
-            if let Some(NodeTypes::VNodeCall(mut vnode_call)) = codegen_map.remove(&node_span) {
-              Some(
-                gen_getter(
-                  if let Some(children) = vnode_call.children.take() {
-                    context.gen_node_list(children, codegen_map)
-                  } else {
-                    ast.expression_null_literal(SPAN)
-                  },
-                  ast,
-                )
-                .into(),
-              )
-            } else {
-              None
-            }
-          } else {
-            None
-          },
-        ]
-        .into_iter()
-        .flatten(),
-      ),
-      false,
+      Str::from_str_in(context.options.helper("_renderSlot"), ast),
+      ast,
     ),
-  );
+    None,
+    ArenaVec::from_iter_in(
+      [
+        Some(
+          Expression::new_identifier(
+            SPAN,
+            {
+              *context.has_slot.borrow_mut() = true;
+              "_slots"
+            },
+            ast,
+          )
+          .into(),
+        ),
+        Some(slot_name.into()),
+        if let Some(slot_props) = slot_props {
+          Some(slot_props.into())
+        } else if !node.children.is_empty() {
+          Some(Expression::new_object_expression(SPAN, ArenaVec::new_in(ast), ast).into())
+        } else {
+          None
+        },
+        if !is_slots
+          && node
+            .children
+            .iter()
+            .filter(|child| !is_empty_text(child))
+            .count()
+            != 0
+        {
+          let mut fragment = JSXChild::new_fragment(
+            node_span,
+            JSXOpeningFragment::new(SPAN, ast),
+            node.children.take_in(&context.allocator),
+            JSXClosingFragment::new(SPAN, ast),
+            ast,
+          );
+          unsafe {
+            context.transform_node(&mut fragment, Some(&mut *context_node));
+          }
+          let codegen_map = &mut context.codegen_map.borrow_mut();
+          if let Some(NodeTypes::VNodeCall(mut vnode_call)) = codegen_map.remove(&node_span) {
+            Some(
+              gen_getter(
+                if let Some(children) = vnode_call.children.take() {
+                  context.gen_node_list(children, codegen_map)
+                } else {
+                  Expression::new_null_literal(SPAN, ast)
+                },
+                ast,
+              )
+              .into(),
+            )
+          } else {
+            None
+          }
+        } else {
+          None
+        },
+      ]
+      .into_iter()
+      .flatten(),
+      ast,
+    ),
+    false,
+    ast,
+  ));
 
   context
     .codegen_map
@@ -120,7 +126,7 @@ fn process_slot_outlet<'a>(
   context: &'a TransformContext<'a>,
 ) -> (Expression<'a>, Option<Expression<'a>>) {
   let ast = context.ast;
-  let mut slot_name = ast.expression_string_literal(
+  let mut slot_name = Expression::new_string_literal(
     SPAN,
     if is_slots {
       directives
@@ -132,6 +138,7 @@ fn process_slot_outlet<'a>(
       "default"
     },
     None,
+    ast,
   );
   let mut slot_props = None;
 

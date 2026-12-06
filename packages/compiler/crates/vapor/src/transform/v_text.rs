@@ -1,3 +1,4 @@
+use oxc_ast::ast::{Expression, JSXAttribute, JSXElement, Str};
 use std::borrow::Cow;
 
 use common::{
@@ -7,7 +8,6 @@ use common::{
   expression::jsx_attribute_value_to_expression,
   text::{escape_html, get_text_like_value, is_empty_text},
 };
-use oxc_ast::ast::{JSXAttribute, JSXElement};
 
 use crate::{
   ir::index::{BlockIRNode, GetTextChildIRNode, OperationNode, SetTextIRNode},
@@ -48,9 +48,12 @@ pub fn transform_v_text<'a>(
 
   if directives.is_component && !directives.is_custom_element {
     return Some(DirectiveTransformResult {
-      key: context
-        .ast
-        .expression_string_literal(dir.span, context.ast.str("textContent"), None),
+      key: Expression::new_string_literal(
+        dir.span,
+        Str::new_const("textContent"),
+        None,
+        context.ast,
+      ),
       to_display_string: !(is_constant_node(&exp) || exp.is_function()),
       value: exp,
       modifier: None,

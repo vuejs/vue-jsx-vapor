@@ -1,13 +1,13 @@
 use napi::{Either, bindgen_prelude::Either3};
-use oxc_allocator::{CloneIn, TakeIn};
-use oxc_ast::{
-  NONE,
-  ast::{
-    AssignmentOperator, AssignmentTarget, BinaryExpression, BinaryOperator, Expression,
-    FormalParameterKind, FormalParameters, JSXAttribute, JSXAttributeValue, JSXChild,
-    LogicalOperator, NumberBase, PropertyKind, Statement, VariableDeclarationKind,
-  },
+use oxc_allocator::{ArenaBox, ArenaVec, CloneIn, TakeIn};
+use oxc_ast::ast::{
+  ArrowFunctionBody, AssignmentOperator, AssignmentTarget, BinaryExpression, BinaryOperator,
+  BindingPattern, CallExpression, Expression, FormalParameter, FormalParameterKind,
+  FormalParameters, FunctionBody, IdentifierName, IfStatement, JSXAttribute, JSXAttributeValue,
+  JSXChild, LogicalOperator, ObjectProperty, PropertyKey, Statement, StaticMemberExpression, Str,
+  VariableDeclaration, VariableDeclarationKind, VariableDeclarator,
 };
+
 use oxc_span::{GetSpan, SPAN, Span};
 
 use crate::{
@@ -53,7 +53,7 @@ pub unsafe fn transform_v_for<'a>(
     return None;
   };
 
-  let ast = &context.ast;
+  let ast = context.ast;
 
   // bookkeeping
   *context.options.in_v_for.borrow_mut() += 1;
@@ -70,14 +70,12 @@ pub unsafe fn transform_v_for<'a>(
     && let Some(expression) =
       context.jsx_attribute_value_to_expression(&mut value.clone_in(context.allocator))
   {
-    Some(ast.object_property(
+    Some(ObjectProperty::new(
       SPAN,
-      PropertyKind::Init,
-      ast.property_key_static_identifier(SPAN, ast.str("key")),
+      PropertyKey::new_static_identifier(SPAN, Str::new_const("key"), ast),
       expression,
       false,
-      false,
-      false,
+      ast,
     ))
   } else {
     None
@@ -99,18 +97,23 @@ pub unsafe fn transform_v_for<'a>(
 
   // create the loop render function expression now, and add the
   // iterator on exit after all children have been traversed
-  let mut render_exp = ast.call_expression(
+  let mut render_exp = CallExpression::new(
     SPAN,
-    ast.expression_identifier(SPAN, ast.str(context.options.helper("_renderList"))),
-    NONE,
-    ast.vec1(source.into()),
+    Expression::new_identifier(
+      SPAN,
+      Str::from_str_in(context.options.helper("_renderList"), ast),
+      ast,
+    ),
+    None,
+    ArenaVec::from_value_in(source.into(), ast),
     false,
+    ast,
   );
 
   let node_span = node.span;
   let fragment_span = Span::new(node_span.end, node_span.start);
   *unsafe { &mut *context_node } = context.wrap_fragment(
-    Expression::JSXElement(node.take_in_box(context.allocator)),
+    Expression::JSXElement(node.take_in_box(&context.allocator)),
     fragment_span,
   );
   if let Some(NodeTypes::VNodeCall(vnode_call)) =
@@ -191,159 +194,182 @@ pub unsafe fn transform_v_for<'a>(
 
     if let Some(memo) = memo {
       render_exp.arguments.push(
-        ast
-          .expression_arrow_function(
+        Expression::new_arrow_function_expression(
+          SPAN,
+          false,
+          None,
+          create_for_loop_params(
+            value,
+            key,
+            index,
+            Some(Expression::new_identifier(SPAN, "_cached", ast)),
+            context,
+          ),
+          None,
+          ArrowFunctionBody::FunctionBody(FunctionBody::boxed(
             SPAN,
-            false,
-            false,
-            NONE,
-            create_for_loop_params(
-              value,
-              key,
-              index,
-              Some(ast.expression_identifier(SPAN, "_cached")),
-              context,
-            ),
-            NONE,
-            ast.function_body(
-              SPAN,
-              ast.vec(),
-              ast.vec_from_array([
-                Statement::VariableDeclaration(ast.alloc_variable_declaration(
+            ArenaVec::new_in(ast),
+            ArenaVec::from_array_in(
+              [
+                Statement::VariableDeclaration(VariableDeclaration::boxed(
                   SPAN,
                   VariableDeclarationKind::Const,
-                  ast.vec1(ast.variable_declarator(
-                    SPAN,
-                    VariableDeclarationKind::Const,
-                    ast.binding_pattern_binding_identifier(SPAN, "_memo"),
-                    NONE,
-                    Some(ast.expression_parenthesized(SPAN, memo)),
-                    false,
-                  )),
+                  ArenaVec::from_value_in(
+                    VariableDeclarator::new(
+                      SPAN,
+                      BindingPattern::new_binding_identifier(SPAN, "_memo", ast),
+                      None,
+                      Some(Expression::new_parenthesized_expression(SPAN, memo, ast)),
+                      false,
+                      ast,
+                    ),
+                    ast,
+                  ),
                   false,
+                  ast,
                 )),
-                Statement::IfStatement(ast.alloc_if_statement(
+                Statement::IfStatement(IfStatement::boxed(
                   SPAN,
-                  ast.expression_logical(
+                  Expression::new_logical_expression(
                     SPAN,
                     if let Some(key_exp) = key_exp {
-                      ast.expression_logical(
+                      Expression::new_logical_expression(
                         SPAN,
-                        ast.expression_logical(
+                        Expression::new_logical_expression(
                           SPAN,
-                          ast.expression_identifier(SPAN, "_cached"),
+                          Expression::new_identifier(SPAN, "_cached", ast),
                           LogicalOperator::And,
-                          Expression::StaticMemberExpression(ast.alloc_static_member_expression(
+                          Expression::StaticMemberExpression(StaticMemberExpression::boxed(
                             SPAN,
-                            ast.expression_identifier(SPAN, "_cached"),
-                            ast.identifier_name(SPAN, "el"),
+                            Expression::new_identifier(SPAN, "_cached", ast),
+                            IdentifierName::new(SPAN, "el", ast),
                             false,
+                            ast,
                           )),
+                          ast,
                         ),
                         LogicalOperator::And,
-                        ast.expression_binary(
+                        Expression::new_binary_expression(
                           SPAN,
-                          Expression::StaticMemberExpression(ast.alloc_static_member_expression(
+                          Expression::StaticMemberExpression(StaticMemberExpression::boxed(
                             SPAN,
-                            ast.expression_identifier(SPAN, "_cached"),
-                            ast.identifier_name(SPAN, "key"),
+                            Expression::new_identifier(SPAN, "_cached", ast),
+                            IdentifierName::new(SPAN, "key", ast),
                             false,
+                            ast,
                           )),
                           BinaryOperator::StrictEquality,
                           key_exp,
+                          ast,
                         ),
+                        ast,
                       )
                     } else {
-                      ast.expression_identifier(SPAN, "_cached")
+                      Expression::new_identifier(SPAN, "_cached", ast)
                     },
                     LogicalOperator::And,
-                    ast.expression_call(
+                    Expression::new_call_expression(
                       SPAN,
-                      ast.expression_identifier(
+                      Expression::new_identifier(
                         SPAN,
-                        ast.str(context.options.helper("_isMemoSame")),
+                        Str::from_str_in(context.options.helper("_isMemoSame"), ast),
+                        ast,
                       ),
-                      NONE,
-                      ast.vec_from_array([
-                        ast.expression_identifier(SPAN, "_cached").into(),
-                        ast.expression_identifier(SPAN, "_memo").into(),
-                      ]),
+                      None,
+                      ArenaVec::from_array_in(
+                        [
+                          Expression::new_identifier(SPAN, "_cached", ast).into(),
+                          Expression::new_identifier(SPAN, "_memo", ast).into(),
+                        ],
+                        ast,
+                      ),
                       false,
+                      ast,
                     ),
+                    ast,
                   ),
-                  ast.statement_return(SPAN, Some(ast.expression_identifier(SPAN, "_cached"))),
+                  Statement::new_return_statement(
+                    SPAN,
+                    Some(Expression::new_identifier(SPAN, "_cached", ast)),
+                    ast,
+                  ),
                   None,
+                  ast,
                 )),
-                Statement::VariableDeclaration(ast.alloc_variable_declaration(
+                Statement::VariableDeclaration(VariableDeclaration::boxed(
                   SPAN,
                   VariableDeclarationKind::Const,
-                  ast.vec1(ast.variable_declarator(
-                    SPAN,
-                    VariableDeclarationKind::Const,
-                    ast.binding_pattern_binding_identifier(SPAN, "_item"),
-                    NONE,
-                    Some(child_block),
-                    false,
-                  )),
+                  ArenaVec::from_value_in(
+                    VariableDeclarator::new(
+                      SPAN,
+                      BindingPattern::new_binding_identifier(SPAN, "_item", ast),
+                      None,
+                      Some(child_block),
+                      false,
+                      ast,
+                    ),
+                    ast,
+                  ),
                   false,
+                  ast,
                 )),
-                ast.statement_expression(
+                Statement::new_expression_statement(
                   SPAN,
-                  ast.expression_assignment(
+                  Expression::new_assignment_expression(
                     SPAN,
                     AssignmentOperator::Assign,
-                    AssignmentTarget::StaticMemberExpression(ast.alloc_static_member_expression(
+                    AssignmentTarget::StaticMemberExpression(StaticMemberExpression::boxed(
                       SPAN,
-                      ast.expression_identifier(SPAN, "_item"),
-                      ast.identifier_name(SPAN, "memo"),
+                      Expression::new_identifier(SPAN, "_item", ast),
+                      IdentifierName::new(SPAN, "memo", ast),
                       false,
+                      ast,
                     )),
-                    ast.expression_identifier(SPAN, "_memo"),
+                    Expression::new_identifier(SPAN, "_memo", ast),
+                    ast,
                   ),
+                  ast,
                 ),
-                ast.statement_return(SPAN, Some(ast.expression_identifier(SPAN, "_item"))),
-              ]),
+                Statement::new_return_statement(
+                  SPAN,
+                  Some(Expression::new_identifier(SPAN, "_item", ast)),
+                  ast,
+                ),
+              ],
+              ast,
             ),
-          )
-          .into(),
+            ast,
+          )),
+          ast,
+        )
+        .into(),
       );
       render_exp
         .arguments
-        .push(ast.expression_identifier(SPAN, "_cache").into());
+        .push(Expression::new_identifier(SPAN, "_cache", ast).into());
       render_exp.arguments.push(
-        ast
-          .expression_numeric_literal(
-            SPAN,
-            *context.cache_index.borrow() as f64,
-            None,
-            NumberBase::Decimal,
-          )
+        Expression::new_numeric_literal(SPAN, *context.cache_index.borrow() as f64, None, ast)
           .into(),
       );
       *context.cache_index.borrow_mut() += 1;
     } else {
       render_exp.arguments.push(
-        ast
-          .expression_arrow_function(
-            SPAN,
-            true,
-            false,
-            NONE,
-            create_for_loop_params(value, key, index, None, context),
-            NONE,
-            ast.function_body(
-              SPAN,
-              ast.vec(),
-              ast.vec1(ast.statement_expression(SPAN, child_block)),
-            ),
-          )
-          .into(),
+        Expression::new_arrow_function_expression(
+          SPAN,
+          false,
+          None,
+          create_for_loop_params(value, key, index, None, context),
+          None,
+          (child_block).into(),
+          ast,
+        )
+        .into(),
       );
     }
 
-    fragment_codegen.children = Some(Either3::C(Expression::CallExpression(
-      ast.alloc(render_exp),
-    )));
+    fragment_codegen.children = Some(Either3::C(Expression::CallExpression(ArenaBox::new_in(
+      render_exp, ast,
+    ))));
   }))
 }
 
@@ -377,17 +403,21 @@ pub fn get_for_parse_result<'a>(
         let expressions = &mut left.expressions as *mut oxc_allocator::Vec<Expression>;
         value = unsafe { &mut *expressions }
           .get_mut(0)
-          .map(|e| e.take_in(context.allocator));
+          .map(|e| e.take_in(&context.allocator));
         key = unsafe { &mut *expressions }
           .get_mut(1)
-          .map(|e| e.take_in(context.allocator));
+          .map(|e| e.take_in(&context.allocator));
         index = unsafe { &mut *expressions }
           .get_mut(2)
-          .map(|e| e.take_in(context.allocator));
+          .map(|e| e.take_in(&context.allocator));
       } else {
-        value = Some(left.take_in(context.allocator));
+        value = Some(left.take_in(&context.allocator));
       };
-      source = Some(unsafe { &mut *expression }.right.take_in(context.allocator));
+      source = Some(
+        unsafe { &mut *expression }
+          .right
+          .take_in(&context.allocator),
+      );
     }
   } else {
     context.options.on_error.as_ref()(ErrorCodes::VForNoExpression.message(), dir.span);
@@ -414,57 +444,76 @@ pub fn create_for_loop_params<'a>(
   index: Option<Expression<'a>>,
   memo: Option<Expression<'a>>,
   context: &TransformContext<'a>,
-) -> FormalParameters<'a> {
-  let ast = &context.ast;
-  ast.formal_parameters(
+) -> ArenaBox<'a, FormalParameters<'a>> {
+  let ast = context.ast;
+  FormalParameters::boxed(
     SPAN,
     FormalParameterKind::ArrowFormalParameters,
-    ast.vec_from_iter(
+    ArenaVec::from_iter_in(
       [
         if let Some(value) = value {
           if let Expression::Identifier(value) = value {
-            Some(ast.plain_formal_parameter(
+            Some(FormalParameter::new_plain(
               SPAN,
-              ast.binding_pattern_binding_identifier(value.span, value.name),
+              BindingPattern::new_binding_identifier(value.span, value.name, ast),
+              ast,
             ))
           } else {
             let span = value.span();
-            Some(ast.plain_formal_parameter(
+            Some(FormalParameter::new_plain(
               SPAN,
-              ast.binding_pattern_binding_identifier(span, span.source_text(context.source_text)),
+              BindingPattern::new_binding_identifier(
+                span,
+                span.source_text(context.source_text),
+                ast,
+              ),
+              ast,
             ))
           }
         } else if key.is_some() || index.is_some() || memo.is_some() {
-          Some(ast.plain_formal_parameter(SPAN, ast.binding_pattern_binding_identifier(SPAN, "_")))
+          Some(FormalParameter::new_plain(
+            SPAN,
+            BindingPattern::new_binding_identifier(SPAN, "_", ast),
+            ast,
+          ))
         } else {
           None
         },
         if let Some(Expression::Identifier(key)) = key {
-          Some(ast.plain_formal_parameter(
+          Some(FormalParameter::new_plain(
             SPAN,
-            ast.binding_pattern_binding_identifier(key.span, key.name),
+            BindingPattern::new_binding_identifier(key.span, key.name, ast),
+            ast,
           ))
         } else if index.is_some() || memo.is_some() {
-          Some(ast.plain_formal_parameter(SPAN, ast.binding_pattern_binding_identifier(SPAN, "__")))
+          Some(FormalParameter::new_plain(
+            SPAN,
+            BindingPattern::new_binding_identifier(SPAN, "__", ast),
+            ast,
+          ))
         } else {
           None
         },
         if let Some(Expression::Identifier(index)) = index {
-          Some(ast.plain_formal_parameter(
+          Some(FormalParameter::new_plain(
             SPAN,
-            ast.binding_pattern_binding_identifier(index.span, index.name),
+            BindingPattern::new_binding_identifier(index.span, index.name, ast),
+            ast,
           ))
         } else if memo.is_some() {
-          Some(
-            ast.plain_formal_parameter(SPAN, ast.binding_pattern_binding_identifier(SPAN, "___")),
-          )
+          Some(FormalParameter::new_plain(
+            SPAN,
+            BindingPattern::new_binding_identifier(SPAN, "___", ast),
+            ast,
+          ))
         } else {
           None
         },
         if let Some(Expression::Identifier(memo)) = memo {
-          Some(ast.plain_formal_parameter(
+          Some(FormalParameter::new_plain(
             SPAN,
-            ast.binding_pattern_binding_identifier(memo.span, memo.name),
+            BindingPattern::new_binding_identifier(memo.span, memo.name, ast),
+            ast,
           ))
         } else {
           None
@@ -472,7 +521,9 @@ pub fn create_for_loop_params<'a>(
       ]
       .into_iter()
       .flatten(),
+      ast,
     ),
-    NONE,
+    None,
+    ast,
   )
 }

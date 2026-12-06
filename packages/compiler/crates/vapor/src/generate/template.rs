@@ -1,17 +1,12 @@
+use oxc_allocator::{ArenaVec, CloneIn, GetAllocator};
+use oxc_ast::ast::{
+  Argument, AssignmentOperator, BindingPattern, Expression, SimpleAssignmentTarget, Statement, Str,
+  VariableDeclaration, VariableDeclarationKind, VariableDeclarator,
+};
 use std::cell::RefCell;
 use std::mem;
 use std::rc::Rc;
 
-use oxc_allocator::CloneIn;
-use oxc_ast::NONE;
-
-use oxc_ast::ast::Argument;
-use oxc_ast::ast::AssignmentOperator;
-use oxc_ast::ast::Expression;
-use oxc_ast::ast::NumberBase;
-use oxc_ast::ast::Statement;
-use oxc_ast::ast::Statement::VariableDeclaration;
-use oxc_ast::ast::VariableDeclarationKind;
 use oxc_span::SPAN;
 
 use crate::generate::CodegenContext;
@@ -30,7 +25,7 @@ pub fn gen_self<'a>(
   flush_before_dynamic: Rc<RefCell<FlushBeforeDynamic<'a>>>,
 ) {
   flush_before_dynamic.borrow_mut().as_mut()(&mut dynamic, statements);
-  let ast = &context.ast;
+  let ast = context.ast;
   let IRDynamicInfo {
     id,
     children,
@@ -43,27 +38,34 @@ pub fn gen_self<'a>(
   if let Some(id) = id
     && let Some(template) = template
   {
-    statements.push(Statement::VariableDeclaration(
-      ast.alloc_variable_declaration(
-        SPAN,
-        VariableDeclarationKind::Const,
-        ast.vec1(ast.variable_declarator(
+    statements.push(Statement::VariableDeclaration(VariableDeclaration::boxed(
+      SPAN,
+      VariableDeclarationKind::Const,
+      ArenaVec::from_value_in(
+        VariableDeclarator::new(
           SPAN,
-          VariableDeclarationKind::Const,
-          ast.binding_pattern_binding_identifier(SPAN, ast.str(&format!("_n{id}"))),
-          NONE,
-          Some(ast.expression_call(
+          BindingPattern::new_binding_identifier(
             SPAN,
-            ast.expression_identifier(SPAN, ast.str(&format!("_t{template}"))),
-            NONE,
-            ast.vec(),
+            Str::from_str_in(&format!("_n{id}"), ast),
+            ast,
+          ),
+          None,
+          Some(Expression::new_call_expression(
+            SPAN,
+            Expression::new_identifier(SPAN, Str::from_str_in(&format!("_t{template}"), ast), ast),
+            None,
+            ArenaVec::new_in(ast),
             false,
+            ast,
           )),
           false,
-        )),
-        false,
+          ast,
+        ),
+        ast,
       ),
-    ));
+      false,
+      ast,
+    )));
   }
 
   if let Some(operation) = operation {
@@ -80,7 +82,11 @@ pub fn gen_self<'a>(
       context,
       context_block,
       statements.len(),
-      ast.expression_identifier(SPAN, ast.str(format!("_n{}", id.unwrap_or(0)).as_str())),
+      Expression::new_identifier(
+        SPAN,
+        Str::from_str_in(format!("_n{}", id.unwrap_or(0)).as_str(), ast),
+        ast,
+      ),
       Rc::clone(&flush_before_dynamic),
     );
   }
@@ -95,7 +101,7 @@ fn gen_children<'a>(
   from: Expression<'a>,
   flush_before_dynamic: Rc<RefCell<FlushBeforeDynamic<'a>>>,
 ) -> usize {
-  let ast = &context.ast;
+  let ast = context.ast;
   // the variable of the previous access: adjacent lookups chain off it and
   // placeholders may reassign it
   let mut prev: Option<String> = None;
@@ -118,7 +124,7 @@ fn gen_children<'a>(
 
     let access_path = gen_access_path(
       context,
-      from.clone_in(ast.allocator),
+      from.clone_in(ast.allocator()),
       &access,
       prev.as_deref(),
       child.is_text,
@@ -147,19 +153,21 @@ fn gen_children<'a>(
           context,
           unsafe { &mut *_context_block },
           statement_index,
-          ast.expression_parenthesized(
+          Expression::new_parenthesized_expression(
             SPAN,
-            ast.expression_assignment(
+            Expression::new_assignment_expression(
               SPAN,
               AssignmentOperator::Assign,
-              ast
-                .simple_assignment_target_assignment_target_identifier(
-                  SPAN,
-                  ast.str(prev.as_deref().unwrap()),
-                )
-                .into(),
+              SimpleAssignmentTarget::new_assignment_target_identifier(
+                SPAN,
+                Str::from_str_in(prev.as_deref().unwrap(), ast),
+                ast,
+              )
+              .into(),
               access_path,
+              ast,
             ),
+            ast,
           ),
           Rc::clone(&flush_before_dynamic),
         );
@@ -171,16 +179,21 @@ fn gen_children<'a>(
         let variable = prev.clone().unwrap();
         statements.insert(
           statement_index,
-          ast.statement_expression(
+          Statement::new_expression_statement(
             SPAN,
-            ast.expression_assignment(
+            Expression::new_assignment_expression(
               SPAN,
               AssignmentOperator::Assign,
-              ast
-                .simple_assignment_target_assignment_target_identifier(SPAN, ast.str(&variable))
-                .into(),
+              SimpleAssignmentTarget::new_assignment_target_identifier(
+                SPAN,
+                Str::from_str_in(&variable, ast),
+                ast,
+              )
+              .into(),
               access_path,
+              ast,
             ),
+            ast,
           ),
         );
         statement_index += 1;
@@ -195,18 +208,22 @@ fn gen_children<'a>(
         prev = Some(variable.clone());
         statements.insert(
           statement_index,
-          VariableDeclaration(ast.alloc_variable_declaration(
+          Statement::VariableDeclaration(VariableDeclaration::boxed(
             SPAN,
             VariableDeclarationKind::Let,
-            ast.vec1(ast.variable_declarator(
-              SPAN,
-              VariableDeclarationKind::Let,
-              ast.binding_pattern_binding_identifier(SPAN, ast.str(&variable)),
-              NONE,
-              Some(access_path),
-              false,
-            )),
+            ArenaVec::from_value_in(
+              VariableDeclarator::new(
+                SPAN,
+                BindingPattern::new_binding_identifier(SPAN, Str::from_str_in(&variable, ast), ast),
+                None,
+                Some(access_path),
+                false,
+                ast,
+              ),
+              ast,
+            ),
             false,
+            ast,
           )),
         );
         statement_index += 1;
@@ -217,18 +234,22 @@ fn gen_children<'a>(
         prev = Some(variable.clone());
         statements.insert(
           statement_index,
-          VariableDeclaration(ast.alloc_variable_declaration(
+          Statement::VariableDeclaration(VariableDeclaration::boxed(
             SPAN,
             VariableDeclarationKind::Const,
-            ast.vec1(ast.variable_declarator(
-              SPAN,
-              VariableDeclarationKind::Const,
-              ast.binding_pattern_binding_identifier(SPAN, ast.str(&variable)),
-              NONE,
-              Some(access_path),
-              false,
-            )),
+            ArenaVec::from_value_in(
+              VariableDeclarator::new(
+                SPAN,
+                BindingPattern::new_binding_identifier(SPAN, Str::from_str_in(&variable, ast), ast),
+                None,
+                Some(access_path),
+                false,
+                ast,
+              ),
+              ast,
+            ),
             false,
+            ast,
           )),
         );
         statement_index += 1;
@@ -254,7 +275,7 @@ fn gen_children<'a>(
         context,
         unsafe { &mut *_context_block },
         statement_index,
-        ast.expression_identifier(SPAN, ast.str(prev.as_deref().unwrap())),
+        Expression::new_identifier(SPAN, Str::from_str_in(prev.as_deref().unwrap(), ast), ast),
         Rc::clone(&flush_before_dynamic),
       );
       statement_index += inserted;
@@ -281,7 +302,11 @@ fn gen_access_path<'a>(
     return gen_access_call(
       context,
       "_next",
-      vec![ast.expression_identifier(SPAN, ast.str(prev.unwrap()))],
+      vec![Expression::new_identifier(
+        SPAN,
+        Str::from_str_in(prev.unwrap(), ast),
+        ast,
+      )],
       is_text,
     );
   }
@@ -301,7 +326,7 @@ fn gen_access_path<'a>(
     "_nthChild",
     vec![
       from,
-      ast.expression_numeric_literal(SPAN, access.index as f64, None, NumberBase::Decimal),
+      Expression::new_numeric_literal(SPAN, access.index as f64, None, ast),
     ],
     is_text,
   )
@@ -314,18 +339,23 @@ fn gen_access_call<'a>(
   is_text: bool,
 ) -> Expression<'a> {
   let ast = context.ast;
-  let mut arguments: oxc_allocator::Vec<'a, Argument<'a>> = ast.vec();
+  let mut arguments: oxc_allocator::Vec<'a, Argument<'a>> = ArenaVec::new_in(ast);
   for arg in args {
     arguments.push(arg.into());
   }
   if is_text {
-    arguments.push(ast.expression_boolean_literal(SPAN, true).into());
+    arguments.push(Expression::new_boolean_literal(SPAN, true, ast).into());
   }
-  ast.expression_call(
+  Expression::new_call_expression(
     SPAN,
-    ast.expression_identifier(SPAN, ast.str(context.options.helper(helper))),
-    NONE,
+    Expression::new_identifier(
+      SPAN,
+      Str::from_str_in(context.options.helper(helper), ast),
+      ast,
+    ),
+    None,
     arguments,
     false,
+    ast,
   )
 }

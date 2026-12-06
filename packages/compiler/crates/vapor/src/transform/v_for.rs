@@ -88,8 +88,8 @@ pub unsafe fn transform_v_for<'a>(
     unsafe { &mut *context_node },
     unsafe { &mut *block },
     Expression::JSXElement(oxc_allocator::Box::new_in(
-      unsafe { &mut *node_ptr }.take_in(context.allocator),
-      context.allocator,
+      unsafe { &mut *node_ptr }.take_in(&context.allocator),
+      &context.allocator,
     )),
     true,
     None,
@@ -192,17 +192,17 @@ pub fn get_for_parse_result<'a>(
         let expressions = &mut left.expressions as *mut oxc_allocator::Vec<Expression>;
         value = unsafe { &mut *expressions }
           .get_mut(0)
-          .map(|e| e.take_in(context.allocator));
+          .map(|e| e.take_in(&context.allocator));
         key = unsafe { &mut *expressions }
           .get_mut(1)
-          .map(|e| e.take_in(context.allocator));
+          .map(|e| e.take_in(&context.allocator));
         index = unsafe { &mut *expressions }
           .get_mut(2)
-          .map(|e| e.take_in(context.allocator));
+          .map(|e| e.take_in(&context.allocator));
       } else {
-        value = Some(left.take_in(context.allocator));
+        value = Some(left.take_in(&context.allocator));
       };
-      source = Some((unsafe { &mut *expression }.right).take_in(context.allocator));
+      source = Some((unsafe { &mut *expression }.right).take_in(&context.allocator));
     }
   } else {
     context.options.on_error.as_ref()(ErrorCodes::VForNoExpression.message(), dir.span);

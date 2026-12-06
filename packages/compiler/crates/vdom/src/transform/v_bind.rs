@@ -1,7 +1,11 @@
+use oxc_ast::ast::{
+  Expression, JSXAttribute, JSXAttributeName, JSXAttributeValue, JSXElement, ObjectPropertyKind,
+  PropertyKey, Str,
+};
 use std::borrow::Cow;
 
 use common::{check::is_simple_identifier, directive::resolve_prop_name, text::camelize};
-use oxc_ast::ast::{JSXAttribute, JSXAttributeName, JSXAttributeValue, JSXElement, PropertyKind};
+
 use oxc_span::{GetSpan, SPAN};
 
 use crate::transform::{DirectiveTransformResult, TransformContext};
@@ -14,7 +18,7 @@ pub fn transform_v_bind<'a>(
   _: &JSXElement<'a>,
   context: &'a TransformContext<'a>,
 ) -> Option<DirectiveTransformResult<'a>> {
-  let ast = &context.ast;
+  let ast = context.ast;
 
   let name_string = match &dir.name {
     JSXAttributeName::Identifier(name) => name.name.as_ref(),
@@ -52,18 +56,16 @@ pub fn transform_v_bind<'a>(
       context.jsx_attribute_value_to_expression(value)
     }
   } else {
-    Some(ast.expression_boolean_literal(SPAN, true))
+    Some(Expression::new_boolean_literal(SPAN, true, ast))
   }?;
 
   Some(DirectiveTransformResult {
-    props: vec![ast.object_property_kind_object_property(
+    props: vec![ObjectPropertyKind::new_object_property(
       SPAN,
-      PropertyKind::Init,
-      ast.property_key_static_identifier(dir.name.span(), ast.str(&arg)),
+      PropertyKey::new_static_identifier(dir.name.span(), Str::from_str_in(&arg, ast), ast),
       value,
       false,
-      false,
-      false,
+      ast,
     )],
     runtime: None,
     has_jsx,

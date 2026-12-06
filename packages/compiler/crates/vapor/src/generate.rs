@@ -19,13 +19,16 @@ pub mod v_if;
 pub mod v_model;
 pub mod v_show;
 
+use oxc_allocator::ArenaVec;
+use oxc_ast::ast::{
+  Argument, ArrowFunctionBody, BindingPattern, Expression, FormalParameterKind, FormalParameters,
+  FunctionBody, Statement, Str, StringLiteral, VariableDeclaration, VariableDeclarationKind,
+  VariableDeclarator,
+};
 use std::{cell::RefCell, collections::HashMap, mem};
 
 use common::{options::TransformOptions, text::to_valid_asset_id};
-use oxc_ast::{
-  AstBuilder, NONE,
-  ast::{Argument, Expression, FormalParameterKind, Statement, VariableDeclarationKind},
-};
+use oxc_ast::builder::AstBuilder;
 use oxc_span::SPAN;
 
 use crate::{
@@ -131,96 +134,124 @@ impl<'a> CodegenContext<'a> {
 
   // IR -> JS codegen
   pub fn generate(self: CodegenContext<'a>) -> Expression<'a> {
-    let ast = &self.ast;
-    let mut statements = ast.vec();
+    let ast = self.ast;
+    let mut statements = ArenaVec::new_in(ast);
 
     if self.ir.has_template_ref {
-      statements.push(Statement::VariableDeclaration(
-        ast.alloc_variable_declaration(
-          SPAN,
-          VariableDeclarationKind::Const,
-          ast.vec1(ast.variable_declarator(
+      statements.push(Statement::VariableDeclaration(VariableDeclaration::boxed(
+        SPAN,
+        VariableDeclarationKind::Const,
+        ArenaVec::from_value_in(
+          VariableDeclarator::new(
             SPAN,
-            VariableDeclarationKind::Const,
-            ast.binding_pattern_binding_identifier(SPAN, "_setTemplateRef"),
-            NONE,
-            Some(ast.expression_call(
+            BindingPattern::new_binding_identifier(SPAN, "_setTemplateRef", ast),
+            None,
+            Some(Expression::new_call_expression(
               SPAN,
-              ast.expression_identifier(
+              Expression::new_identifier(
                 SPAN,
-                ast.str(self.options.helper("_createTemplateRefSetter")),
+                Str::from_str_in(self.options.helper("_createTemplateRefSetter"), ast),
+                ast,
               ),
-              NONE,
-              ast.vec(),
+              None,
+              ArenaVec::new_in(ast),
               false,
+              ast,
             )),
             false,
-          )),
-          false,
+            ast,
+          ),
+          ast,
         ),
-      ));
+        false,
+        ast,
+      )));
     }
 
     for name in &self.ir.components {
-      statements.push(Statement::VariableDeclaration(
-        ast.alloc_variable_declaration(
-          SPAN,
-          VariableDeclarationKind::Const,
-          ast.vec1(ast.variable_declarator(
+      statements.push(Statement::VariableDeclaration(VariableDeclaration::boxed(
+        SPAN,
+        VariableDeclarationKind::Const,
+        ArenaVec::from_value_in(
+          VariableDeclarator::new(
             SPAN,
-            VariableDeclarationKind::Const,
-            ast.binding_pattern_binding_identifier(
+            BindingPattern::new_binding_identifier(
               SPAN,
-              ast.str(&to_valid_asset_id(name, "component")),
+              Str::from_str_in(&to_valid_asset_id(name, "component"), ast),
+              ast,
             ),
-            NONE,
-            Some(ast.expression_call(
+            None,
+            Some(Expression::new_call_expression(
               SPAN,
-              ast.expression_identifier(SPAN, ast.str(self.options.helper("_resolveComponent"))),
-              NONE,
-              ast.vec_from_array([Argument::StringLiteral(ast.alloc_string_literal(
+              Expression::new_identifier(
                 SPAN,
-                ast.str(name),
-                None,
-              ))]),
+                Str::from_str_in(self.options.helper("_resolveComponent"), ast),
+                ast,
+              ),
+              None,
+              ArenaVec::from_array_in(
+                [Argument::StringLiteral(StringLiteral::boxed(
+                  SPAN,
+                  Str::from_str_in(name, ast),
+                  None,
+                  ast,
+                ))],
+                ast,
+              ),
               false,
+              ast,
             )),
             false,
-          )),
-          false,
+            ast,
+          ),
+          ast,
         ),
-      ));
+        false,
+        ast,
+      )));
     }
 
     for name in &self.ir.directives {
-      statements.push(Statement::VariableDeclaration(
-        ast.alloc_variable_declaration(
-          SPAN,
-          VariableDeclarationKind::Const,
-          ast.vec1(ast.variable_declarator(
+      statements.push(Statement::VariableDeclaration(VariableDeclaration::boxed(
+        SPAN,
+        VariableDeclarationKind::Const,
+        ArenaVec::from_value_in(
+          VariableDeclarator::new(
             SPAN,
-            VariableDeclarationKind::Const,
-            ast.binding_pattern_binding_identifier(
+            BindingPattern::new_binding_identifier(
               SPAN,
-              ast.str(&to_valid_asset_id(name, "directive")),
+              Str::from_str_in(&to_valid_asset_id(name, "directive"), ast),
+              ast,
             ),
-            NONE,
-            Some(ast.expression_call(
+            None,
+            Some(Expression::new_call_expression(
               SPAN,
-              ast.expression_identifier(SPAN, ast.str(self.options.helper("_resolveDirective"))),
-              NONE,
-              ast.vec1(Argument::StringLiteral(ast.alloc_string_literal(
+              Expression::new_identifier(
                 SPAN,
-                ast.str(name),
-                None,
-              ))),
+                Str::from_str_in(self.options.helper("_resolveDirective"), ast),
+                ast,
+              ),
+              None,
+              ArenaVec::from_value_in(
+                Argument::StringLiteral(StringLiteral::boxed(
+                  SPAN,
+                  Str::from_str_in(name, ast),
+                  None,
+                  ast,
+                )),
+                ast,
+              ),
               false,
+              ast,
             )),
             false,
-          )),
-          false,
+            ast,
+          ),
+          ast,
         ),
-      ))
+        false,
+        ast,
+      )))
     }
 
     let context_block = &mut *self.block.borrow_mut() as *mut BlockIRNode;
@@ -238,28 +269,36 @@ impl<'a> CodegenContext<'a> {
       self.options.helper("_template");
     }
 
-    ast.expression_call(
+    Expression::new_call_expression(
       SPAN,
-      ast.expression_parenthesized(
+      Expression::new_parenthesized_expression(
         SPAN,
-        ast.expression_arrow_function(
+        Expression::new_arrow_function_expression(
           SPAN,
           false,
-          false,
-          NONE,
-          ast.formal_parameters(
+          None,
+          FormalParameters::boxed(
             SPAN,
             FormalParameterKind::ArrowFormalParameters,
-            ast.vec(),
-            NONE,
+            ArenaVec::new_in(ast),
+            None,
+            ast,
           ),
-          NONE,
-          ast.function_body(SPAN, ast.vec(), statements),
+          None,
+          ArrowFunctionBody::FunctionBody(FunctionBody::boxed(
+            SPAN,
+            ArenaVec::new_in(ast),
+            statements,
+            ast,
+          )),
+          ast,
         ),
+        ast,
       ),
-      NONE,
-      ast.vec(),
+      None,
+      ArenaVec::new_in(ast),
       false,
+      ast,
     )
   }
 }

@@ -1,11 +1,12 @@
+use oxc_ast::ast::{
+  Expression, JSXAttribute, JSXAttributeItem, JSXAttributeName, JSXAttributeValue, JSXChild,
+  JSXElement, JSXElementName, JSXExpression, Str,
+};
 use std::{borrow::Cow, cell::RefCell, collections::HashSet, mem, rc::Rc};
 
 use napi::{Either, bindgen_prelude::Either3};
-use oxc_allocator::{CloneIn, TakeIn};
-use oxc_ast::ast::{
-  Expression, JSXAttribute, JSXAttributeItem, JSXAttributeName, JSXAttributeValue, JSXChild,
-  JSXElement, JSXElementName, JSXExpression,
-};
+use oxc_allocator::{CloneIn, GetAllocator, TakeIn};
+
 use oxc_span::{GetSpan, SPAN, Span};
 
 use crate::{
@@ -293,14 +294,14 @@ pub fn transform_native_element<'a>(
           // can still be folded
           && prop.modifier != Some(".")
           && let Some(Expression::StringLiteral(first_value)) = values.first()
-          && !DYNAMIC_KEYS.contains(&key.value.as_str())
-          && !is_runtime_only_prop(tag, &key.value, ns)
+          && !DYNAMIC_KEYS.contains(&key.value.as_str().unwrap_or_default())
+          && !is_runtime_only_prop(tag, key.value.as_str().unwrap_or_default(), ns)
           && !(is_value_prop && has_value_dep)
           && !binds_style
         {
           template += " ";
-          let value = first_value.value;
-          template += &key.value;
+          let value = first_value.value.as_str().unwrap_or_default();
+          template += key.value.as_str().unwrap_or_default();
 
           if !value.is_empty() {
             // The attribute value can remain unquoted if it doesn't contain ASCII whitespace
@@ -311,7 +312,7 @@ pub fn transform_native_element<'a>(
             });
             // The template is parsed as HTML again at runtime, so a decoded
             // value has to be escaped back to survive that round trip.
-            let value = escape_attr_value(&value);
+            let value = escape_attr_value(value);
             template += &if needs_quotes {
               format!(r#"="{}""#, value)
             } else {
@@ -319,13 +320,13 @@ pub fn transform_native_element<'a>(
             };
           }
         } else if prop.modifier.is_none()
-          && matches!(&prop.key, Expression::StringLiteral(key) if is_native_on(&key.value))
+          && matches!(&prop.key, Expression::StringLiteral(key) if is_native_on(key.value.as_str().unwrap_or_default()))
         {
           native_on_props.push(prop);
         } else {
           if tag == "input"
             && let Expression::StringLiteral(key) = &prop.key
-            && INPUT_VALUE_DEP_KEYS.contains(&key.value.as_str())
+            && INPUT_VALUE_DEP_KEYS.contains(&key.value.as_str().unwrap_or_default())
           {
             has_value_dep = true;
           }
@@ -539,6 +540,7 @@ pub fn transform_component_element<'a>(
   context_block: &mut BlockIRNode<'a>,
   get_operation_index: GetIndex<'a>,
 ) {
+  let ast = context.ast;
   let dynamic = &mut context_block.dynamic;
   dynamic.flags = dynamic.flags | DynamicFlag::NonTemplate as i32 | DynamicFlag::Insert as i32;
   let id = context.reference(dynamic);
@@ -553,9 +555,7 @@ pub fn transform_component_element<'a>(
     && !use_create_element
   {
     let key_prop = IRProp {
-      key: context
-        .ast
-        .expression_string_literal(SPAN, context.ast.str("key"), None),
+      key: Expression::new_string_literal(SPAN, Str::new_const("key"), None, ast),
       to_display_string: false,
       modifier: None,
       runtime_camelize: false,
@@ -563,7 +563,7 @@ pub fn transform_component_element<'a>(
       handler_modifiers: None,
       model: false,
       model_modifiers: None,
-      values: vec![static_key.clone_in(context.ast.allocator)],
+      values: vec![static_key.clone_in(context.ast.allocator())],
       dynamic: false,
       normalize: None,
     };
@@ -642,7 +642,7 @@ pub fn build_props<'a>(
   for prop in props {
     match prop {
       JSXAttributeItem::SpreadAttribute(prop) => {
-        let value = prop.argument.take_in(context.allocator);
+        let value = prop.argument.take_in(&context.allocator);
         if !results.is_empty() {
           dynamic_args.push(Either3::A(dedupe_properties(results)));
           results = vec![];
@@ -863,7 +863,7 @@ pub fn dedupe_properties(results: Vec<DirectiveTransformResult>) -> Vec<IRProp> 
       deduped.push(prop);
       continue;
     };
-    let name = &key.value;
+    let name = key.value;
     if let Some(existing) = deduped.iter_mut().find(|i| {
       if let Expression::StringLiteral(key) = &i.key {
         key.value == name

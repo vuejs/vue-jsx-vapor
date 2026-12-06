@@ -1,6 +1,8 @@
 use napi::{Either, bindgen_prelude::Either3};
-use oxc_allocator::TakeIn;
-use oxc_ast::ast::{Expression, JSXChild, JSXElement};
+use oxc_allocator::{GetAllocator, TakeIn};
+use oxc_ast::ast::{Expression, JSXChild, JSXClosingFragment, JSXElement, JSXOpeningFragment, Str};
+use oxc_str::JSStr;
+
 use oxc_span::SPAN;
 
 use crate::{
@@ -52,7 +54,7 @@ pub unsafe fn transform_slot_outlet<'a>(
           let Expression::StringLiteral(key) = &prop.key else {
             continue;
           };
-          let normalize = match key.value.as_str() {
+          let normalize = match key.value.as_str().unwrap_or_default() {
             "class" => "class",
             "style" => "style",
             _ => continue,
@@ -64,7 +66,8 @@ pub unsafe fn transform_slot_outlet<'a>(
             && let Expression::StringLiteral(value) = &mut prop.values[0]
           {
             if normalize == "class" {
-              value.value = context.ast.str(value.value.trim());
+              value.value =
+                JSStr::from_str_in(value.value.as_str().unwrap_or_default().trim(), context.ast);
               value.raw = None;
             }
           } else {
@@ -99,7 +102,12 @@ pub unsafe fn transform_slot_outlet<'a>(
     }
     context_block.dynamic.operation = Some(Box::new(OperationNode::SlotOutlet(SlotOutletIRNode {
       id,
-      name: slot_name.unwrap_or(context.ast.expression_string_literal(SPAN, "default", None)),
+      name: slot_name.unwrap_or(Expression::new_string_literal(
+        SPAN,
+        Str::new_const("default"),
+        None,
+        context.ast,
+      )),
       props: ir_props,
       fallback,
       flags,
@@ -129,11 +137,12 @@ fn create_fallback<'a>(
   }
 
   let ast = context.ast;
-  *unsafe { &mut *context_node } = ast.jsx_child_fragment(
+  *unsafe { &mut *context_node } = JSXChild::new_fragment(
     SPAN,
-    ast.jsx_opening_fragment(SPAN),
-    node.children.take_in(ast.allocator),
-    ast.jsx_closing_fragment(SPAN),
+    JSXOpeningFragment::new(SPAN, ast),
+    node.children.take_in(&ast.allocator()),
+    JSXClosingFragment::new(SPAN, ast),
+    ast,
   );
 
   let fallback = BlockIRNode::new();

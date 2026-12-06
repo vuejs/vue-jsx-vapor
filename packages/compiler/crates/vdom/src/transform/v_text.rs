@@ -1,9 +1,10 @@
 use common::{check::is_void_tag, error::ErrorCodes, text::is_empty_text};
 use napi::Either;
-use oxc_ast::{
-  NONE,
-  ast::{JSXAttribute, JSXAttributeValue, JSXElement, PropertyKind},
+use oxc_allocator::ArenaVec;
+use oxc_ast::ast::{
+  Expression, JSXAttribute, JSXAttributeValue, JSXElement, ObjectPropertyKind, PropertyKey, Str,
 };
+
 use oxc_span::{GetSpan, SPAN};
 
 use crate::transform::{
@@ -47,12 +48,11 @@ pub fn transform_v_text<'a>(
     return None;
   }
 
-  let ast = &context.ast;
+  let ast = context.ast;
   Some(DirectiveTransformResult {
-    props: vec![ast.object_property_kind_object_property(
+    props: vec![ObjectPropertyKind::new_object_property(
       SPAN,
-      PropertyKind::Init,
-      ast.property_key_static_identifier(dir.span(), "textContent"),
+      PropertyKey::new_static_identifier(dir.span(), "textContent", ast),
       if get_constant_type(
         Either::B(&exp),
         context,
@@ -62,17 +62,21 @@ pub fn transform_v_text<'a>(
       {
         exp
       } else {
-        ast.expression_call(
+        Expression::new_call_expression(
           exp.span(),
-          ast.expression_identifier(SPAN, ast.str(context.options.helper("_toDisplayString"))),
-          NONE,
-          ast.vec1(exp.into()),
+          Expression::new_identifier(
+            SPAN,
+            Str::from_str_in(context.options.helper("_toDisplayString"), ast),
+            ast,
+          ),
+          None,
+          ArenaVec::from_value_in(exp.into(), ast),
           false,
+          ast,
         )
       },
       false,
-      false,
-      false,
+      ast,
     )],
     runtime: None,
     has_jsx,

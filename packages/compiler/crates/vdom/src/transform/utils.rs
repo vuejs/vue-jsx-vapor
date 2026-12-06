@@ -1,8 +1,8 @@
-use oxc_allocator::TakeIn;
-use oxc_ast::{
-  NONE,
-  ast::{Argument, CallExpression, Expression, ObjectProperty, ObjectPropertyKind, PropertyKey},
+use oxc_allocator::{ArenaBox, ArenaVec, TakeIn};
+use oxc_ast::ast::{
+  Argument, CallExpression, Expression, ObjectProperty, ObjectPropertyKind, PropertyKey, Str,
 };
+
 use oxc_span::SPAN;
 
 use crate::{ast::NodeTypes, transform::TransformContext};
@@ -29,7 +29,7 @@ pub fn inject_prop<'a>(
   prop: ObjectProperty<'a>,
   context: &TransformContext<'a>,
 ) -> Option<ObjectProperty<'a>> {
-  let ast = &context.ast;
+  let ast = context.ast;
   let NodeTypes::VNodeCall(node) = node else {
     if let NodeTypes::CacheExpression(expression) = node
       && let Expression::CallExpression(expression) = expression
@@ -38,9 +38,9 @@ pub fn inject_prop<'a>(
       for i in [2, 3, 4] {
         if expression.arguments.get(i).is_none() {
           expression.arguments.push(if i == 2 {
-            ast.expression_object(SPAN, ast.vec()).into()
+            Expression::new_object_expression(SPAN, ArenaVec::new_in(ast), ast).into()
           } else {
-            ast.expression_identifier(SPAN, "undefined").into()
+            Expression::new_identifier(SPAN, "undefined", ast).into()
           })
         }
       }
@@ -76,30 +76,39 @@ pub fn inject_prop<'a>(
       {
         if callee_name.eq("_toHandlers") {
           // #2366
-          props_with_injection = Some(
-            ast.expression_call(
+          props_with_injection = Some(Expression::new_call_expression(
+            SPAN,
+            Expression::new_identifier(
               SPAN,
-              ast.expression_identifier(
-                SPAN,
-                ast.str(if context.options.merge_props {
+              Str::from_str_in(
+                if context.options.merge_props {
                   context.options.helper("_mergeProps")
                 } else {
                   "Object.assign"
-                }),
+                },
+                ast,
               ),
-              NONE,
-              ast.vec_from_array([
-                ast
-                  .expression_object(
-                    SPAN,
-                    ast.vec1(ObjectPropertyKind::ObjectProperty(ast.alloc(prop))),
-                  )
-                  .into(),
-                Expression::CallExpression(props.take_in_box(context.allocator)).into(),
-              ]),
-              false,
+              ast,
             ),
-          );
+            None,
+            ArenaVec::from_array_in(
+              [
+                Expression::new_object_expression(
+                  SPAN,
+                  ArenaVec::from_value_in(
+                    ObjectPropertyKind::ObjectProperty(ArenaBox::new_in(prop, ast)),
+                    ast,
+                  ),
+                  ast,
+                )
+                .into(),
+                Expression::CallExpression(props.take_in_box(&context.allocator)).into(),
+              ],
+              ast,
+            ),
+            false,
+            ast,
+          ));
         } else {
           // #6631
           if !first.properties.iter().any(|p| {
@@ -115,25 +124,29 @@ pub fn inject_prop<'a>(
               })
               .unwrap_or_default()
           }) {
-            first
-              .properties
-              .insert(0, ObjectPropertyKind::ObjectProperty(ast.alloc(prop)));
+            first.properties.insert(
+              0,
+              ObjectPropertyKind::ObjectProperty(ArenaBox::new_in(prop, ast)),
+            );
           }
         }
       } else {
         props.arguments.insert(
           0,
-          ast
-            .expression_object(
-              SPAN,
-              ast.vec1(ObjectPropertyKind::ObjectProperty(ast.alloc(prop))),
-            )
-            .into(),
+          Expression::new_object_expression(
+            SPAN,
+            ArenaVec::from_value_in(
+              ObjectPropertyKind::ObjectProperty(ArenaBox::new_in(prop, ast)),
+              ast,
+            ),
+            ast,
+          )
+          .into(),
         )
       }
       if props_with_injection.is_none() {
         props_with_injection = Some(Expression::CallExpression(
-          props.take_in_box(context.allocator),
+          props.take_in_box(&context.allocator),
         ));
       }
     } else if let Expression::ObjectExpression(props) = props {
@@ -150,39 +163,49 @@ pub fn inject_prop<'a>(
           })
           .unwrap_or_default()
       }) {
-        props
-          .properties
-          .insert(0, ObjectPropertyKind::ObjectProperty(ast.alloc(prop)));
+        props.properties.insert(
+          0,
+          ObjectPropertyKind::ObjectProperty(ArenaBox::new_in(prop, ast)),
+        );
       }
       props_with_injection = Some(Expression::ObjectExpression(
-        props.take_in_box(context.allocator),
+        props.take_in_box(&context.allocator),
       ));
     } else {
       // single v-bind with expression, return a merged replacement
-      props_with_injection = Some(
-        ast.expression_call(
+      props_with_injection = Some(Expression::new_call_expression(
+        SPAN,
+        Expression::new_identifier(
           SPAN,
-          ast.expression_identifier(
-            SPAN,
-            ast.str(if context.options.merge_props {
+          Str::from_str_in(
+            if context.options.merge_props {
               context.options.helper("_mergeProps")
             } else {
               "Object.assign"
-            }),
+            },
+            ast,
           ),
-          NONE,
-          ast.vec_from_array([
-            ast
-              .expression_object(
-                SPAN,
-                ast.vec1(ObjectPropertyKind::ObjectProperty(ast.alloc(prop))),
-              )
-              .into(),
-            props.take_in(context.allocator).into(),
-          ]),
-          false,
+          ast,
         ),
-      );
+        None,
+        ArenaVec::from_array_in(
+          [
+            Expression::new_object_expression(
+              SPAN,
+              ArenaVec::from_value_in(
+                ObjectPropertyKind::ObjectProperty(ArenaBox::new_in(prop, ast)),
+                ast,
+              ),
+              ast,
+            )
+            .into(),
+            props.take_in(&context.allocator).into(),
+          ],
+          ast,
+        ),
+        false,
+        ast,
+      ));
       // in the case of nested helper call, e.g. `normalizeProps(guardReactiveProps(props))`,
       // it will be rewritten as `normalizeProps(mergeProps({ key: 0 }, props))`,
       // the `guardReactiveProps` will no longer be needed
@@ -198,9 +221,13 @@ pub fn inject_prop<'a>(
       }
     }
   } else {
-    props_with_injection = Some(ast.expression_object(
+    props_with_injection = Some(Expression::new_object_expression(
       SPAN,
-      ast.vec1(ObjectPropertyKind::ObjectProperty(ast.alloc(prop))),
+      ArenaVec::from_value_in(
+        ObjectPropertyKind::ObjectProperty(ArenaBox::new_in(prop, ast)),
+        ast,
+      ),
+      ast,
     ));
   };
 

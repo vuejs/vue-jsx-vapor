@@ -1,15 +1,17 @@
 use common::{options::TransformOptions, text::hash_string};
 use napi::Either;
-use oxc_allocator::{CloneIn, TakeIn};
-use oxc_ast::{
-  AstBuilder, NONE,
-  ast::{
-    Argument, AssignmentOperator, AssignmentTarget, BinaryOperator, BindingPattern, Declaration,
-    ExportDefaultDeclarationKind, Expression, FormalParameterKind, ImportOrExportKind,
-    LogicalOperator, Program, Statement, UnaryOperator, VariableDeclaration,
-    VariableDeclarationKind,
-  },
+use oxc_allocator::{ArenaVec, CloneIn, GetAllocator, TakeIn};
+use oxc_ast::ast::{
+  Argument, ArrowFunctionBody, AssignmentOperator, AssignmentTarget, BinaryOperator,
+  BindingIdentifier, BindingPattern, ComputedMemberExpression, Declaration,
+  ExportDefaultDeclarationKind, Expression, ExpressionStatement, FormalParameter,
+  FormalParameterKind, FormalParameters, FunctionBody, IdentifierName, IdentifierReference,
+  ImportDeclaration, ImportDeclarationSpecifier, ImportOrExportKind, LogicalOperator,
+  MemberExpression, ModuleExportName, Program, Statement, StaticMemberExpression, Str,
+  StringLiteral, UnaryOperator, VariableDeclaration, VariableDeclarationKind, VariableDeclarator,
 };
+
+use oxc_ast::builder::AstBuilder;
 use oxc_span::{GetSpan, SPAN};
 
 struct Component<'a> {
@@ -91,8 +93,8 @@ impl<'a> HmrOrSsrTransform<'a> {
         && let Some(id) = &node.id
       {
         declared_components.push((id.name.as_str(), false))
-      } else if let Statement::ExportNamedDeclaration(node) = node {
-        if let Some(Declaration::VariableDeclaration(declaration)) = &node.declaration {
+      } else if let Statement::ExportDeclaration(node) = node {
+        if let Declaration::VariableDeclaration(declaration) = &node.declaration {
           self.components.extend(
             self
               .parse_component_decls(declaration)
@@ -105,7 +107,7 @@ impl<'a> HmrOrSsrTransform<'a> {
               })
               .collect::<Vec<_>>(),
           )
-        } else if let Some(Declaration::FunctionDeclaration(declaration)) = &node.declaration
+        } else if let Declaration::FunctionDeclaration(declaration) = &node.declaration
           && let Some(id) = &declaration.id
         {
           self.components.push(Component {
@@ -114,7 +116,9 @@ impl<'a> HmrOrSsrTransform<'a> {
             id: hash_string(&format!("{}{}", self.options.filename, &id.name)),
             is_function: true,
           });
-        } else {
+        }
+      } else if let Statement::ExportNamedDeclaration(node) = node {
+        {
           for spec in &node.specifiers {
             // match the local binding: `export { Comp as Alias }` exports `Comp`
             if let Some(name) = spec.exported.identifier_name()
@@ -193,100 +197,125 @@ impl<'a> HmrOrSsrTransform<'a> {
           .iter()
           .any(|component| component.exported == "default")
       {
-        let mut declaration = default_declaration.declaration.take_in(ast.allocator);
+        let mut declaration = default_declaration.declaration.take_in(&ast.allocator());
         default_declaration.declaration = ExportDefaultDeclarationKind::Identifier(
-          ast.alloc_identifier_reference(declaration.span(), "__default__"),
+          IdentifierReference::boxed(declaration.span(), "__default__", ast),
         );
         program.body.insert(
           default_declaration_index,
-          Statement::VariableDeclaration(
-            ast.alloc_variable_declaration(
-              SPAN,
-              VariableDeclarationKind::Const,
-              ast.vec1(
-                ast.variable_declarator(
-                  SPAN,
-                  VariableDeclarationKind::Const,
-                  ast.binding_pattern_binding_identifier(SPAN, "__default__"),
-                  NONE,
-                  Some(match declaration {
-                    ExportDefaultDeclarationKind::FunctionDeclaration(e) => {
-                      Expression::FunctionExpression(e)
-                    }
-                    ExportDefaultDeclarationKind::ClassDeclaration(e) => {
-                      Expression::ClassExpression(e)
-                    }
-                    _ => declaration
-                      .as_expression_mut()
-                      .unwrap()
-                      .take_in(ast.allocator),
-                  }),
-                  false,
-                ),
+          Statement::VariableDeclaration(VariableDeclaration::boxed(
+            SPAN,
+            VariableDeclarationKind::Const,
+            ArenaVec::from_value_in(
+              VariableDeclarator::new(
+                SPAN,
+                BindingPattern::new_binding_identifier(SPAN, "__default__", ast),
+                None,
+                Some(match declaration {
+                  ExportDefaultDeclarationKind::FunctionDeclaration(e) => {
+                    Expression::FunctionExpression(e)
+                  }
+                  ExportDefaultDeclarationKind::ClassDeclaration(e) => {
+                    Expression::ClassExpression(e)
+                  }
+                  _ => declaration
+                    .as_expression_mut()
+                    .unwrap()
+                    .take_in(&ast.allocator()),
+                }),
+                false,
+                ast,
               ),
-              false,
+              ast,
             ),
-          ),
+            false,
+            ast,
+          )),
         );
       }
 
       if self.options.ssr && !self.components.is_empty() {
         program.body.insert(
           0,
-          Statement::VariableDeclaration(ast.alloc_variable_declaration(
+          Statement::VariableDeclaration(VariableDeclaration::boxed(
             SPAN,
             VariableDeclarationKind::Const,
-            ast.vec1(ast.variable_declarator(
-              SPAN,
-              VariableDeclarationKind::Const,
-              ast.binding_pattern_binding_identifier(SPAN, "__moduleId"),
-              NONE,
-              Some(ast.expression_string_literal(SPAN, ast.str(self.options.filename), None)),
-              false,
-            )),
+            ArenaVec::from_value_in(
+              VariableDeclarator::new(
+                SPAN,
+                BindingPattern::new_binding_identifier(SPAN, "__moduleId", ast),
+                None,
+                Some(Expression::new_string_literal(
+                  SPAN,
+                  Str::from_str_in(self.options.filename, ast),
+                  None,
+                  ast,
+                )),
+                false,
+                ast,
+              ),
+              ast,
+            ),
             false,
+            ast,
           )),
         );
         program.body.insert(
           0,
-          Statement::ImportDeclaration(ast.alloc_import_declaration(
+          Statement::ImportDeclaration(ImportDeclaration::boxed(
             SPAN,
-            Some(ast.vec1(ast.import_declaration_specifier_import_specifier(
+            Some(ArenaVec::from_value_in(
+              ImportDeclarationSpecifier::new_import_specifier(
+                SPAN,
+                ModuleExportName::new_identifier_reference(SPAN, "ssrRegisterHelper", ast),
+                BindingIdentifier::new(SPAN, "ssrRegisterHelper", ast),
+                ImportOrExportKind::Value,
+                ast,
+              ),
+              ast,
+            )),
+            StringLiteral::new(
               SPAN,
-              ast.module_export_name_identifier_reference(SPAN, "ssrRegisterHelper"),
-              ast.binding_identifier(SPAN, "ssrRegisterHelper"),
-              ImportOrExportKind::Value,
-            ))),
-            ast.string_literal(
-              SPAN,
-              ast.str(
+              Str::from_str_in(
                 if let Some(runtime_module_name) = &self.options.runtime_module_name {
                   runtime_module_name.as_str()
                 } else {
                   "/vue-jsx/ssr"
                 },
+                ast,
               ),
               None,
+              ast,
             ),
             None,
-            NONE,
+            None,
             ImportOrExportKind::Value,
+            ast,
           )),
         );
 
         for Component { local, .. } in self.components.drain(..) {
-          program.body.push(ast.statement_expression(
+          program.body.push(Statement::new_expression_statement(
             SPAN,
-            ast.expression_call(
+            Expression::new_call_expression(
               SPAN,
-              ast.expression_identifier(SPAN, "ssrRegisterHelper"),
-              NONE,
-              ast.vec_from_array([
-                Argument::Identifier(ast.alloc_identifier_reference(SPAN, ast.str(local))),
-                Argument::Identifier(ast.alloc_identifier_reference(SPAN, "__moduleId")),
-              ]),
+              Expression::new_identifier(SPAN, "ssrRegisterHelper", ast),
+              None,
+              ArenaVec::from_array_in(
+                [
+                  Argument::Identifier(IdentifierReference::boxed(
+                    SPAN,
+                    Str::from_str_in(local, ast),
+                    ast,
+                  )),
+                  Argument::Identifier(IdentifierReference::boxed(SPAN, "__moduleId", ast)),
+                ],
+                ast,
+              ),
               false,
+              ast,
             ),
+            ast,
           ))
         }
       } else if !self.options.filename.contains("?vue&type=script") {
@@ -300,27 +329,30 @@ impl<'a> HmrOrSsrTransform<'a> {
           program.body.insert(0, hmr_import(ast, self.options));
         }
 
-        let mut statements = ast.vec();
-        let mut callbacks = ast.vec();
+        let mut statements = ArenaVec::new_in(ast);
+        let mut callbacks = ArenaVec::new_in(ast);
         // Fetching the updated module can fail (a syntax error, for example);
         // Vite logs the failure and still invokes this callback with
         // `mod === undefined`, so bail out instead of throwing on each access.
-        callbacks.push(ast.statement_if(
+        callbacks.push(Statement::new_if_statement(
           SPAN,
-          ast.expression_unary(
+          Expression::new_unary_expression(
             SPAN,
             UnaryOperator::LogicalNot,
-            ast.expression_identifier(SPAN, "mod"),
+            Expression::new_identifier(SPAN, "mod", ast),
+            ast,
           ),
-          ast.statement_return(SPAN, None),
+          Statement::new_return_statement(SPAN, None, ast),
           None,
+          ast,
         ));
         let member = |object: Expression<'a>, name: &str| {
-          Expression::StaticMemberExpression(ast.alloc_static_member_expression(
+          Expression::StaticMemberExpression(StaticMemberExpression::boxed(
             SPAN,
             object,
-            ast.identifier_name(SPAN, ast.str(name)),
+            IdentifierName::new(SPAN, Str::from_str_in(name, ast), ast),
             false,
+            ast,
           ))
         };
 
@@ -331,39 +363,48 @@ impl<'a> HmrOrSsrTransform<'a> {
           ..
         } in self.components.drain(..)
         {
-          statements.push(
-            ast.statement_expression(
+          statements.push(Statement::new_expression_statement(
+            SPAN,
+            Expression::new_call_expression(
               SPAN,
-              ast.expression_call(
+              Expression::StaticMemberExpression(StaticMemberExpression::boxed(
                 SPAN,
-                Expression::StaticMemberExpression(ast.alloc_static_member_expression(
-                  SPAN,
-                  ast.expression_identifier(SPAN, "__VUE_HMR_RUNTIME__"),
-                  ast.identifier_name(SPAN, "createRecord"),
-                  false,
-                )),
-                NONE,
-                ast.vec_from_array([
-                  // the assignment expression evaluates to the id
-                  ast
-                    .expression_assignment(
-                      SPAN,
-                      AssignmentOperator::Assign,
-                      AssignmentTarget::StaticMemberExpression(ast.alloc_static_member_expression(
-                        SPAN,
-                        ast.expression_identifier(SPAN, ast.str(local)),
-                        ast.identifier_name(SPAN, "__hmrId"),
-                        false,
-                      )),
-                      ast.expression_string_literal(SPAN, ast.str(&id), None),
-                    )
-                    .into(),
-                  Argument::Identifier(ast.alloc_identifier_reference(SPAN, ast.str(local))),
-                ]),
+                Expression::new_identifier(SPAN, "__VUE_HMR_RUNTIME__", ast),
+                IdentifierName::new(SPAN, "createRecord", ast),
                 false,
+                ast,
+              )),
+              None,
+              ArenaVec::from_array_in(
+                [
+                  // the assignment expression evaluates to the id
+                  Expression::new_assignment_expression(
+                    SPAN,
+                    AssignmentOperator::Assign,
+                    AssignmentTarget::StaticMemberExpression(StaticMemberExpression::boxed(
+                      SPAN,
+                      Expression::new_identifier(SPAN, Str::from_str_in(local, ast), ast),
+                      IdentifierName::new(SPAN, "__hmrId", ast),
+                      false,
+                      ast,
+                    )),
+                    Expression::new_string_literal(SPAN, Str::from_str_in(&id, ast), None, ast),
+                    ast,
+                  )
+                  .into(),
+                  Argument::Identifier(IdentifierReference::boxed(
+                    SPAN,
+                    Str::from_str_in(local, ast),
+                    ast,
+                  )),
+                ],
+                ast,
               ),
+              false,
+              ast,
             ),
-          );
+            ast,
+          ));
 
           // Vite runs the accept callback registered by the PREVIOUS evaluation
           // (it snapshots callbacks before importing the update), so every
@@ -372,124 +413,147 @@ impl<'a> HmrOrSsrTransform<'a> {
           // so the newest module code always applies; components declared only
           // locally are covered by the reloaded exported component that
           // renders them.
-          let component_expression = member(ast.expression_identifier(SPAN, "mod"), exported);
+          let component_expression = member(Expression::new_identifier(SPAN, "mod", ast), exported);
 
           let component_render_expression =
-            member(component_expression.clone_in(ast.allocator), "render");
-          let hmr_call = ast.expression_call(
+            member(component_expression.clone_in(ast.allocator()), "render");
+          let hmr_call = Expression::new_call_expression(
             SPAN,
-            Expression::ComputedMemberExpression(ast.alloc_computed_member_expression(
+            Expression::ComputedMemberExpression(ComputedMemberExpression::boxed(
               SPAN,
-              ast.expression_identifier(SPAN, "__VUE_HMR_RUNTIME__"),
-              ast.expression_conditional(
+              Expression::new_identifier(SPAN, "__VUE_HMR_RUNTIME__", ast),
+              Expression::new_conditional_expression(
                 SPAN,
-                component_render_expression.clone_in(ast.allocator),
-                ast.expression_string_literal(SPAN, "rerender", None),
-                ast.expression_string_literal(SPAN, "reload", None),
+                component_render_expression.clone_in(ast.allocator()),
+                Expression::new_string_literal(SPAN, "rerender", None, ast),
+                Expression::new_string_literal(SPAN, "reload", None, ast),
+                ast,
               ),
               false,
+              ast,
             )),
-            NONE,
-            ast.vec_from_array([
-              member(component_expression.clone_in(ast.allocator), "__hmrId").into(),
-              ast
-                .expression_logical(
+            None,
+            ArenaVec::from_array_in(
+              [
+                member(component_expression.clone_in(ast.allocator()), "__hmrId").into(),
+                Expression::new_logical_expression(
                   SPAN,
                   component_render_expression,
                   LogicalOperator::Or,
-                  component_expression.clone_in(ast.allocator),
+                  component_expression.clone_in(ast.allocator()),
+                  ast,
                 )
                 .into(),
-            ]),
+              ],
+              ast,
+            ),
             false,
+            ast,
           );
           // A removed or renamed export must not throw (a throw aborts every
           // later patch) — the guard skips it without blocking the others.
-          callbacks.push(ast.statement_if(
+          callbacks.push(Statement::new_if_statement(
             SPAN,
             component_expression,
-            Statement::ExpressionStatement(ast.alloc_expression_statement(SPAN, hmr_call)),
+            Statement::ExpressionStatement(ExpressionStatement::boxed(SPAN, hmr_call, ast)),
             None,
+            ast,
           ));
         }
 
-        let import_meta_hot = ast.member_expression_static(
+        let import_meta_hot = MemberExpression::new_static_member_expression(
           SPAN,
-          ast
-            .member_expression_static(
-              SPAN,
-              ast.expression_identifier(SPAN, "import"),
-              ast.identifier_name(SPAN, "meta"),
-              false,
-            )
-            .into(),
-          ast.identifier_name(SPAN, "hot"),
+          MemberExpression::new_static_member_expression(
+            SPAN,
+            Expression::new_identifier(SPAN, "import", ast),
+            IdentifierName::new(SPAN, "meta", ast),
+            false,
+            ast,
+          )
+          .into(),
+          IdentifierName::new(SPAN, "hot", ast),
           false,
+          ast,
         );
         if callbacks.is_empty() {
           // nothing registered — nothing to accept
           return;
         }
 
-        statements.push(
-          ast.statement_if(
+        statements.push(Statement::new_if_statement(
+          SPAN,
+          import_meta_hot.clone_in(ast.allocator()).into(),
+          Statement::new_expression_statement(
             SPAN,
-            import_meta_hot.clone_in(ast.allocator).into(),
-            ast.statement_expression(
+            Expression::new_call_expression(
               SPAN,
-              ast.expression_call(
+              Expression::StaticMemberExpression(StaticMemberExpression::boxed(
                 SPAN,
-                Expression::StaticMemberExpression(ast.alloc_static_member_expression(
-                  SPAN,
-                  import_meta_hot.into(),
-                  ast.identifier_name(SPAN, "accept"),
-                  false,
-                )),
-                NONE,
-                ast.vec1(
-                  ast
-                    .expression_arrow_function(
-                      SPAN,
-                      false,
-                      false,
-                      NONE,
-                      ast.formal_parameters(
-                        SPAN,
-                        FormalParameterKind::ArrowFormalParameters,
-                        ast.vec1(ast.plain_formal_parameter(
-                          SPAN,
-                          ast.binding_pattern_binding_identifier(SPAN, "mod"),
-                        )),
-                        NONE,
-                      ),
-                      NONE,
-                      ast.function_body(SPAN, ast.vec(), callbacks),
-                    )
-                    .into(),
-                ),
+                import_meta_hot.into(),
+                IdentifierName::new(SPAN, "accept", ast),
                 false,
+                ast,
+              )),
+              None,
+              ArenaVec::from_value_in(
+                Expression::new_arrow_function_expression(
+                  SPAN,
+                  false,
+                  None,
+                  FormalParameters::boxed(
+                    SPAN,
+                    FormalParameterKind::ArrowFormalParameters,
+                    ArenaVec::from_value_in(
+                      FormalParameter::new_plain(
+                        SPAN,
+                        BindingPattern::new_binding_identifier(SPAN, "mod", ast),
+                        ast,
+                      ),
+                      ast,
+                    ),
+                    None,
+                    ast,
+                  ),
+                  None,
+                  ArrowFunctionBody::FunctionBody(FunctionBody::boxed(
+                    SPAN,
+                    ArenaVec::new_in(ast),
+                    callbacks,
+                    ast,
+                  )),
+                  ast,
+                )
+                .into(),
+                ast,
               ),
+              false,
+              ast,
             ),
-            None,
+            ast,
           ),
-        );
+          None,
+          ast,
+        ));
 
         // Leave modules outside a Vue realm (e.g. a web worker) to a plain
         // full reload instead of a no-op HMR accept.
-        program.body.push(ast.statement_if(
+        program.body.push(Statement::new_if_statement(
           SPAN,
-          ast.expression_binary(
+          Expression::new_binary_expression(
             SPAN,
-            ast.expression_unary(
+            Expression::new_unary_expression(
               SPAN,
               UnaryOperator::Typeof,
-              ast.expression_identifier(SPAN, "__VUE_HMR_RUNTIME__"),
+              Expression::new_identifier(SPAN, "__VUE_HMR_RUNTIME__", ast),
+              ast,
             ),
             BinaryOperator::StrictInequality,
-            ast.expression_string_literal(SPAN, ast.str("undefined"), None),
+            Expression::new_string_literal(SPAN, Str::new_const("undefined"), None, ast),
+            ast,
           ),
-          ast.statement_block(SPAN, statements),
+          Statement::new_block_statement(SPAN, statements, ast),
           None,
+          ast,
         ));
       }
     }
@@ -531,7 +595,7 @@ impl<'a> HmrOrSsrTransform<'a> {
 
     let mut wrapped = vec![];
     for (index, node) in program.body.iter_mut().enumerate() {
-      let mut statements = ast.vec();
+      let mut statements = ArenaVec::new_in(ast);
       match node {
         // `const Comp = () => {}`
         Statement::VariableDeclaration(declaration) => {
@@ -548,27 +612,23 @@ impl<'a> HmrOrSsrTransform<'a> {
             statements.push(reassign_declaration(ast, name, local_alias));
           }
         }
-        Statement::ExportNamedDeclaration(export) => match export.declaration.take() {
+        Statement::ExportDeclaration(export) => match &mut export.declaration {
           // `export const Comp = () => {}`
-          Some(Declaration::VariableDeclaration(mut declaration)) => {
-            wrap_variable_declaration(ast, &mut declaration, &is_function, local_alias);
-            export.declaration = Some(Declaration::VariableDeclaration(declaration));
+          Declaration::VariableDeclaration(declaration) => {
+            wrap_variable_declaration(ast, declaration, &is_function, local_alias);
           }
           // `export function Comp() {}`
-          Some(Declaration::FunctionDeclaration(declaration)) => {
+          Declaration::FunctionDeclaration(declaration) => {
             if let Some(name) = declaration
               .id
               .as_ref()
               .map(|id| id.name.as_str())
               .filter(|name| is_function(name))
             {
-              export.declaration = Some(Declaration::FunctionDeclaration(declaration));
               statements.push(reassign_declaration(ast, name, local_alias));
-            } else {
-              export.declaration = Some(Declaration::FunctionDeclaration(declaration));
             }
           }
-          declaration => export.declaration = declaration,
+          _ => {}
         },
         // `export default function Comp() {}`
         Statement::ExportDefaultDeclaration(export) => {
@@ -635,12 +695,13 @@ fn wrap_variable_declaration<'a>(
     };
     // `define*()` calls create objects, Vue can patch those in place
     declarator.init = Some(if init.is_function() {
-      ast.expression_call(
+      Expression::new_call_expression(
         SPAN,
-        ast.expression_identifier(SPAN, ast.str(local_alias)),
-        NONE,
-        ast.vec1(init.into()),
+        Expression::new_identifier(SPAN, Str::from_str_in(local_alias, ast), ast),
+        None,
+        ArenaVec::from_value_in(init.into(), ast),
         false,
+        ast,
       )
     } else {
       init
@@ -653,22 +714,30 @@ fn wrap_variable_declaration<'a>(
 /// circular imports that run before it, and the reassignment swaps the binding
 /// to the wrapper once the body reaches it.
 fn reassign_declaration<'a>(ast: &AstBuilder<'a>, name: &str, local_alias: &str) -> Statement<'a> {
-  ast.statement_expression(
+  Statement::new_expression_statement(
     SPAN,
-    ast.expression_assignment(
+    Expression::new_assignment_expression(
       SPAN,
       AssignmentOperator::Assign,
-      AssignmentTarget::AssignmentTargetIdentifier(
-        ast.alloc_identifier_reference(SPAN, ast.str(name)),
-      ),
-      ast.expression_call(
+      AssignmentTarget::AssignmentTargetIdentifier(IdentifierReference::boxed(
         SPAN,
-        ast.expression_identifier(SPAN, ast.str(local_alias)),
-        NONE,
-        ast.vec1(ast.expression_identifier(SPAN, ast.str(name)).into()),
+        Str::from_str_in(name, ast),
+        ast,
+      )),
+      Expression::new_call_expression(
+        SPAN,
+        Expression::new_identifier(SPAN, Str::from_str_in(local_alias, ast), ast),
+        None,
+        ArenaVec::from_value_in(
+          Expression::new_identifier(SPAN, Str::from_str_in(name, ast), ast).into(),
+          ast,
+        ),
         false,
+        ast,
       ),
+      ast,
     ),
+    ast,
   )
 }
 
@@ -683,28 +752,33 @@ fn hmr_import<'a>(ast: &AstBuilder<'a>, options: &TransformOptions<'a>) -> State
       "/vue-jsx/vapor",
     )
   };
-  Statement::ImportDeclaration(
-    ast.alloc_import_declaration(
-      SPAN,
-      Some(ast.vec1(ast.import_declaration_specifier_import_specifier(
+  Statement::ImportDeclaration(ImportDeclaration::boxed(
+    SPAN,
+    Some(ArenaVec::from_value_in(
+      ImportDeclarationSpecifier::new_import_specifier(
         SPAN,
-        ast.module_export_name_identifier_name(SPAN, exported),
-        ast.binding_identifier(SPAN, local_alias),
+        ModuleExportName::new_identifier_name(SPAN, exported, ast),
+        BindingIdentifier::new(SPAN, local_alias, ast),
         ImportOrExportKind::Value,
-      ))),
-      ast.string_literal(
-        SPAN,
-        ast.str(
-          options
-            .runtime_module_name
-            .as_deref()
-            .unwrap_or(module_path),
-        ),
-        None,
+        ast,
+      ),
+      ast,
+    )),
+    StringLiteral::new(
+      SPAN,
+      Str::from_str_in(
+        options
+          .runtime_module_name
+          .as_deref()
+          .unwrap_or(module_path),
+        ast,
       ),
       None,
-      NONE,
-      ImportOrExportKind::Value,
+      ast,
     ),
-  )
+    None,
+    None,
+    ImportOrExportKind::Value,
+    ast,
+  ))
 }

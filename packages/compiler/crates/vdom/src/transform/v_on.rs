@@ -1,3 +1,8 @@
+use oxc_allocator::ArenaVec;
+use oxc_ast::ast::{
+  ArrowFunctionBody, Expression, FormalParameterKind, FormalParameters, FunctionBody, JSXAttribute,
+  JSXAttributeName, JSXAttributeValue, ObjectPropertyKind, PropertyKey, Str,
+};
 use std::borrow::Cow;
 
 use common::{
@@ -6,13 +11,7 @@ use common::{
   error::ErrorCodes,
   text::capitalize,
 };
-use oxc_ast::{
-  NONE,
-  ast::{
-    Expression, FormalParameterKind, JSXAttribute, JSXAttributeName, JSXAttributeValue,
-    PropertyKind,
-  },
-};
+
 use oxc_span::SPAN;
 
 use crate::transform::{DirectiveTransformResult, TransformContext};
@@ -21,7 +20,7 @@ pub fn transform_v_on<'a>(
   dir: &'a mut JSXAttribute<'a>,
   context: &'a TransformContext<'a>,
 ) -> Option<DirectiveTransformResult<'a>> {
-  let ast = &context.ast;
+  let ast = context.ast;
 
   let (name, name_loc) = match &dir.name {
     JSXAttributeName::Identifier(name) => (name.name.as_ref(), name.span),
@@ -59,19 +58,25 @@ pub fn transform_v_on<'a>(
       && !(*context.options.in_v_once.borrow() || has_scope_ref || has_this);
     exp
   } else {
-    ast.expression_arrow_function(
+    Expression::new_arrow_function_expression(
       SPAN,
       false,
-      false,
-      NONE,
-      ast.formal_parameters(
+      None,
+      FormalParameters::boxed(
         SPAN,
         FormalParameterKind::ArrowFormalParameters,
-        ast.vec(),
-        NONE,
+        ArenaVec::new_in(ast),
+        None,
+        ast,
       ),
-      NONE,
-      ast.function_body(SPAN, ast.vec(), ast.vec()),
+      None,
+      ArrowFunctionBody::FunctionBody(FunctionBody::boxed(
+        SPAN,
+        ArenaVec::new_in(ast),
+        ArenaVec::new_in(ast),
+        ast,
+      )),
+      ast,
     )
   };
 
@@ -97,46 +102,66 @@ pub fn transform_v_on<'a>(
     }
 
     if !non_key_modifiers.is_empty() {
-      exp = ast.expression_call(
+      exp = Expression::new_call_expression(
         SPAN,
-        ast.expression_identifier(SPAN, ast.str(context.options.helper("_withModifiers"))),
-        NONE,
-        ast.vec_from_array([
-          exp.into(),
-          ast
-            .expression_array(
+        Expression::new_identifier(
+          SPAN,
+          Str::from_str_in(context.options.helper("_withModifiers"), ast),
+          ast,
+        ),
+        None,
+        ArenaVec::from_array_in(
+          [
+            exp.into(),
+            Expression::new_array_expression(
               SPAN,
-              ast.vec_from_iter(non_key_modifiers.iter().map(|modifier| {
-                ast
-                  .expression_string_literal(SPAN, ast.str(modifier), None)
-                  .into()
-              })),
+              ArenaVec::from_iter_in(
+                non_key_modifiers.iter().map(|modifier| {
+                  Expression::new_string_literal(SPAN, Str::from_str_in(modifier, ast), None, ast)
+                    .into()
+                }),
+                ast,
+              ),
+              ast,
             )
             .into(),
-        ]),
+          ],
+          ast,
+        ),
         false,
+        ast,
       )
     }
 
     if !key_modifiers.is_empty() && is_keyboard_event(&event_name) {
-      exp = ast.expression_call(
+      exp = Expression::new_call_expression(
         SPAN,
-        ast.expression_identifier(SPAN, ast.str(context.options.helper("_withKeys"))),
-        NONE,
-        ast.vec_from_array([
-          exp.into(),
-          ast
-            .expression_array(
+        Expression::new_identifier(
+          SPAN,
+          Str::from_str_in(context.options.helper("_withKeys"), ast),
+          ast,
+        ),
+        None,
+        ArenaVec::from_array_in(
+          [
+            exp.into(),
+            Expression::new_array_expression(
               SPAN,
-              ast.vec_from_iter(key_modifiers.into_iter().map(|key| {
-                ast
-                  .expression_string_literal(SPAN, ast.str(&key), None)
-                  .into()
-              })),
+              ArenaVec::from_iter_in(
+                key_modifiers.into_iter().map(|key| {
+                  Expression::new_string_literal(SPAN, Str::from_str_in(&key, ast), None, ast)
+                    .into()
+                }),
+                ast,
+              ),
+              ast,
             )
             .into(),
-        ]),
+          ],
+          ast,
+        ),
         false,
+        ast,
       );
     }
 
@@ -159,14 +184,12 @@ pub fn transform_v_on<'a>(
     on_event_name = format!("\"{}\"", on_event_name);
   }
   Some(DirectiveTransformResult {
-    props: vec![ast.object_property_kind_object_property(
+    props: vec![ObjectPropertyKind::new_object_property(
       SPAN,
-      PropertyKind::Init,
-      ast.property_key_static_identifier(name_loc, ast.str(&on_event_name)),
+      PropertyKey::new_static_identifier(name_loc, Str::from_str_in(&on_event_name, ast), ast),
       exp,
       false,
-      false,
-      false,
+      ast,
     )],
     runtime: None,
     has_jsx,

@@ -4,12 +4,14 @@ use common::{
   expression::jsx_attribute_value_to_expression,
   text::{camelize, decode_attr_value, get_text_like_value},
 };
-use oxc_allocator::{CloneIn, TakeIn};
-use oxc_ast::NONE;
+use oxc_allocator::{ArenaVec, CloneIn, GetAllocator, TakeIn};
 use oxc_ast::ast::{
-  Argument, ArrayExpressionElement, BigintBase, Expression, JSXAttribute, JSXAttributeName,
-  JSXAttributeValue,
+  Argument, ArrayExpression, ArrayExpressionElement, Expression, JSXAttribute, JSXAttributeName,
+  JSXAttributeValue, Str, StringLiteral,
 };
+use oxc_str::JSStr;
+use std::borrow::Cow;
+
 use oxc_span::SPAN;
 
 use crate::transform::{
@@ -22,17 +24,32 @@ use crate::transform::{
 // `style="color: red"` -> `_normalizeStyle(["color: red"])`.
 fn gen_normalize_style<'a>(css: &str, context: &'a TransformContext<'a>) -> Expression<'a> {
   let ast = context.ast;
-  ast.expression_call(
+  Expression::new_call_expression(
     SPAN,
-    ast.expression_identifier(SPAN, ast.str(context.options.helper("_normalizeStyle"))),
-    NONE,
-    ast.vec_from_array([Argument::ArrayExpression(ast.alloc_array_expression(
+    Expression::new_identifier(
       SPAN,
-      ast.vec_from_array([ArrayExpressionElement::StringLiteral(
-        ast.alloc_string_literal(SPAN, ast.str(css), None),
-      )]),
-    ))]),
+      Str::from_str_in(context.options.helper("_normalizeStyle"), ast),
+      ast,
+    ),
+    None,
+    ArenaVec::from_array_in(
+      [Argument::ArrayExpression(ArrayExpression::boxed(
+        SPAN,
+        ArenaVec::from_array_in(
+          [ArrayExpressionElement::StringLiteral(StringLiteral::boxed(
+            SPAN,
+            Str::from_str_in(css, ast),
+            None,
+            ast,
+          ))],
+          ast,
+        ),
+        ast,
+      ))],
+      ast,
+    ),
     false,
+    ast,
   )
 }
 
@@ -88,10 +105,12 @@ pub fn transform_v_bind<'a>(
     None
   };
 
-  let mut arg = ast.alloc_string_literal(SPAN, ast.str(name_splited[0]), None);
+  let mut arg = StringLiteral::boxed(SPAN, JSStr::from_str_in(name_splited[0], ast), None, ast);
   if modifiers.contains(&"camel") {
-    arg.value = ast.str(&camelize(arg.value.into()))
+    let camelized = camelize(Cow::Borrowed(arg.value.as_str().unwrap_or_default()));
+    arg.value = JSStr::from_str_in(&camelized, ast)
   }
+  let arg_name = arg.value.as_str().unwrap_or_default();
 
   let value = if let Some(value) = dir.value.as_mut() {
     if let Some(value) = match value {
@@ -108,40 +127,46 @@ pub fn transform_v_bind<'a>(
         // before calling `setAttribute`.
         let exclude_number = (directives.is_component || directives.tag_name == "slot")
           || modifiers.contains(&"prop")
-          || is_special_boolean_attr(&arg.value)
-          || is_checkbox_value_prop(directives, &arg.value)
+          || is_special_boolean_attr(arg_name)
+          || is_checkbox_value_prop(directives, arg_name)
           || (!modifiers.contains(&"attr")
-            && (is_boolean_attr(&arg.value)
-              || is_model_value_prop(directives, &arg.value)
-              || is_runtime_only_prop(directives.tag_name, &arg.value, context.ns.borrow().ns)));
+            && (is_boolean_attr(arg_name)
+              || is_model_value_prop(directives, arg_name)
+              || is_runtime_only_prop(directives.tag_name, arg_name, context.ns.borrow().ns)));
         if exclude_number && expression.is_number_literal() {
           if let Expression::NumericLiteral(_) = expression {
-            Some(expression.take_in(ast.allocator))
+            Some(expression.take_in(&ast.allocator()))
           } else if let Expression::BigIntLiteral(node) = expression
             && let Some(raw) = node.raw
           {
-            Some(ast.expression_big_int_literal(
+            Some(Expression::new_big_int_literal(
               SPAN,
-              ast.str(raw.as_str()),
+              Str::from_str_in(raw.as_str(), ast),
               None,
-              BigintBase::Decimal,
+              ast,
             ))
           } else {
             None
           }
         } else {
-          get_text_like_value(expression)
-            .map(|value| ast.expression_string_literal(SPAN, ast.str(value.as_ref()), None))
+          get_text_like_value(expression).map(|value| {
+            Expression::new_string_literal(SPAN, Str::from_str_in(value.as_ref(), ast), None, ast)
+          })
         }
       }
       JSXAttributeValue::StringLiteral(value) => {
-        let content = decode_attr_value(value.value.as_str());
+        let content = decode_attr_value(value.value.as_str().unwrap_or_default());
         // Only components: a plain element's static style keeps its string and
         // stays baked into the template.
         if name_string == "style" && directives.is_component && !directives.is_custom_element {
           Some(gen_normalize_style(&content, context))
         } else {
-          Some(ast.expression_string_literal(SPAN, ast.str_from_cow(&content), None))
+          Some(Expression::new_string_literal(
+            SPAN,
+            Str::from_cow_in(&content, ast),
+            None,
+            ast,
+          ))
         }
       }
       _ => None,
@@ -156,16 +181,16 @@ pub fn transform_v_bind<'a>(
       container
         .expression
         .as_expression()
-        .map(|expression| expression.clone_in(ast.allocator))?
+        .map(|expression| expression.clone_in(ast.allocator()))?
     } else {
       jsx_attribute_value_to_expression(value, ast)?
     }
   } else {
     let value =
-      if !directives.is_component && !directives.is_custom_element && is_boolean_attr(&arg.value) {
-        ast.expression_string_literal(SPAN, "", None)
+      if !directives.is_component && !directives.is_custom_element && is_boolean_attr(arg_name) {
+        Expression::new_string_literal(SPAN, "", None, ast)
       } else {
-        ast.expression_boolean_literal(SPAN, true)
+        Expression::new_boolean_literal(SPAN, true, ast)
       };
     return Some(DirectiveTransformResult::new(
       Expression::StringLiteral(arg),

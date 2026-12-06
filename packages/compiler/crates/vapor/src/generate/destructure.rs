@@ -1,14 +1,14 @@
-use std::{borrow::Cow, cell::RefCell, collections::HashMap, rc::Rc};
+use oxc_allocator::{ArenaVec, CloneIn, GetAllocator, Vec};
+use oxc_ast::ast::{
+  Argument, AssignmentOperator, AssignmentTarget, AssignmentTargetProperty, BindingPattern,
+  Expression, FormalParameter, IdentifierName, MemberExpression, NumericLiteral,
+  ObjectPropertyKind, PropertyKey, Str,
+};
+use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
 use common::{expression::gen_getter, walk::WalkIdentifiers};
-use oxc_allocator::{CloneIn, Vec};
-use oxc_ast::{
-  AstKind, NONE,
-  ast::{
-    Argument, AssignmentOperator, AssignmentTarget, AssignmentTargetProperty, BindingPattern,
-    Expression, FormalParameter, NumberBase, ObjectPropertyKind, PropertyKey,
-  },
-};
+
+use oxc_ast::AstKind;
 use oxc_span::{GetSpan, SPAN};
 
 use crate::generate::{CodegenContext, expression::gen_expression};
@@ -46,21 +46,39 @@ impl<'a> CodegenContext<'a> {
     index: Option<&Expression<'a>>,
   ) -> Vec<'a, FormalParameter<'a>> {
     let ast = self.ast;
-    let mut params = ast.vec();
+    let mut params = ArenaVec::new_in(ast);
     if let Some(value) = value {
-      params.push(ast.plain_formal_parameter(SPAN, self.alias_binding_pattern(value)));
+      params.push(FormalParameter::new_plain(
+        SPAN,
+        self.alias_binding_pattern(value),
+        ast,
+      ));
     } else if key.is_some() || index.is_some() {
-      params
-        .push(ast.plain_formal_parameter(SPAN, ast.binding_pattern_binding_identifier(SPAN, "_")));
+      params.push(FormalParameter::new_plain(
+        SPAN,
+        BindingPattern::new_binding_identifier(SPAN, "_", ast),
+        ast,
+      ));
     }
     if let Some(key) = key {
-      params.push(ast.plain_formal_parameter(SPAN, self.alias_binding_pattern(key)));
+      params.push(FormalParameter::new_plain(
+        SPAN,
+        self.alias_binding_pattern(key),
+        ast,
+      ));
     } else if index.is_some() {
-      params
-        .push(ast.plain_formal_parameter(SPAN, ast.binding_pattern_binding_identifier(SPAN, "__")));
+      params.push(FormalParameter::new_plain(
+        SPAN,
+        BindingPattern::new_binding_identifier(SPAN, "__", ast),
+        ast,
+      ));
     }
     if let Some(index) = index {
-      params.push(ast.plain_formal_parameter(SPAN, self.alias_binding_pattern(index)));
+      params.push(FormalParameter::new_plain(
+        SPAN,
+        self.alias_binding_pattern(index),
+        ast,
+      ));
     }
     params
   }
@@ -73,23 +91,28 @@ impl<'a> CodegenContext<'a> {
       && assignment.operator == AssignmentOperator::Assign
       && let AssignmentTarget::AssignmentTargetIdentifier(id) = &assignment.left
     {
-      return self.ast.binding_pattern_assignment_pattern(
+      return BindingPattern::new_assignment_pattern(
         assignment.span,
-        self
-          .ast
-          .binding_pattern_binding_identifier(id.span, self.ast.str(&id.name)),
+        BindingPattern::new_binding_identifier(
+          id.span,
+          Str::from_str_in(&id.name, self.ast),
+          self.ast,
+        ),
         gen_expression(
-          assignment.right.clone_in(self.ast.allocator),
+          assignment.right.clone_in(self.ast.allocator()),
           self,
           None,
           false,
         ),
+        self.ast,
       );
     }
     let span = alias.span();
-    self
-      .ast
-      .binding_pattern_binding_identifier(span, self.ast.str(span.source_text(self.source_text)))
+    BindingPattern::new_binding_identifier(
+      span,
+      Str::from_str_in(span.source_text(self.source_text), self.ast),
+      self.ast,
+    )
   }
 
   // construct a id -> accessor path map.
@@ -113,7 +136,7 @@ impl<'a> CodegenContext<'a> {
         if !is_binding_pattern_id(id, parent_stack) {
           return;
         }
-        let mut path = path.clone_in(ast.allocator);
+        let mut path = path.clone_in(ast.allocator());
         for i in 0..parent_stack.len() {
           let parent = parent_stack[i];
           let child = parent_stack.get(i + 1);
@@ -127,27 +150,31 @@ impl<'a> CodegenContext<'a> {
           };
 
           if let AstKind::ObjectProperty(parent) = parent {
-            if let PropertyKey::StringLiteral(key) = &parent.key {
-              path = ast
-                .member_expression_computed(
-                  SPAN,
-                  path,
-                  ast.expression_string_literal(SPAN, key.value, None),
-                  false,
-                )
-                .into();
-            } else if parent.computed
+            if let PropertyKey::StaticStringLiteral(key) = &parent.key {
+              path = MemberExpression::new_computed_member_expression(
+                SPAN,
+                path,
+                Expression::new_string_literal(SPAN, key.value, None, ast),
+                false,
+                ast,
+              )
+              .into();
+            } else if parent.key.is_computed()
               && let Some(key) = parent.key.as_expression()
             {
-              let key = key.clone_in(ast.allocator);
-              path = ast
-                .member_expression_computed(SPAN, path, key, false)
+              let key = key.clone_in(ast.allocator());
+              path = MemberExpression::new_computed_member_expression(SPAN, path, key, false, ast)
                 .into();
             } else if let PropertyKey::StaticIdentifier(key) = &parent.key {
               // non-computed, can only be identifier
-              path = ast
-                .member_expression_static(SPAN, path, ast.identifier_name(SPAN, key.name), false)
-                .into()
+              path = MemberExpression::new_static_member_expression(
+                SPAN,
+                path,
+                IdentifierName::new(SPAN, key.name, ast),
+                false,
+                ast,
+              )
+              .into()
             }
           } else if let AstKind::ArrayExpression(parent) = &parent {
             let index = parent
@@ -162,138 +189,179 @@ impl<'a> CodegenContext<'a> {
               })
               .unwrap();
             if child_is_spread {
-              path = ast.expression_call(
+              path = Expression::new_call_expression(
                 SPAN,
-                ast
-                  .member_expression_static(SPAN, path, ast.identifier_name(SPAN, "slice"), false)
-                  .into(),
-                NONE,
-                ast.vec1(Argument::NumericLiteral(ast.alloc_numeric_literal(
-                  SPAN,
-                  index as f64,
-                  None,
-                  NumberBase::Decimal,
-                ))),
-                false,
-              );
-            } else {
-              path = ast
-                .member_expression_computed(
+                MemberExpression::new_static_member_expression(
                   SPAN,
                   path,
-                  ast.expression_numeric_literal(SPAN, index as f64, None, NumberBase::Decimal),
+                  IdentifierName::new(SPAN, "slice", ast),
                   false,
+                  ast,
                 )
-                .into();
+                .into(),
+                None,
+                ArenaVec::from_value_in(
+                  Argument::NumericLiteral(NumericLiteral::boxed(SPAN, index as f64, None, ast)),
+                  ast,
+                ),
+                false,
+                ast,
+              );
+            } else {
+              path = MemberExpression::new_computed_member_expression(
+                SPAN,
+                path,
+                Expression::new_numeric_literal(SPAN, index as f64, None, ast),
+                false,
+                ast,
+              )
+              .into();
             }
           } else if let AstKind::ObjectExpression(parent) = &parent
             && child_is_spread
           {
             let properties = &parent.properties;
-            path = ast.expression_call(
+            path = Expression::new_call_expression(
               SPAN,
-              ast.expression_identifier(SPAN, ast.str(self.options.helper("_getRestElement"))),
-              NONE,
-              ast.vec_from_array([
-                path.into(),
-                ast
-                  .expression_array(
+              Expression::new_identifier(
+                SPAN,
+                Str::from_str_in(self.options.helper("_getRestElement"), ast),
+                ast,
+              ),
+              None,
+              ArenaVec::from_array_in(
+                [
+                  path.into(),
+                  Expression::new_array_expression(
                     SPAN,
-                    ast.vec_from_iter(properties.iter().filter_map(|p| {
-                      if let ObjectPropertyKind::ObjectProperty(p) = p {
-                        Some(if let PropertyKey::StringLiteral(key) = &p.key {
-                          ast.expression_string_literal(SPAN, key.value, None).into()
-                        } else if let Some(key) = p.key.as_expression() {
-                          key.clone_in(ast.allocator).into()
-                        } else {
-                          ast
-                            .expression_string_literal(
+                    ArenaVec::from_iter_in(
+                      properties.iter().filter_map(|p| {
+                        if let ObjectPropertyKind::ObjectProperty(p) = p {
+                          Some(if let PropertyKey::StaticStringLiteral(key) = &p.key {
+                            Expression::new_string_literal(SPAN, key.value, None, ast).into()
+                          } else if let Some(key) = p.key.as_expression() {
+                            key.clone_in(ast.allocator()).into()
+                          } else {
+                            let name = p
+                              .key
+                              .name()
+                              .and_then(|name| name.into_cow_str())
+                              .unwrap_or_default();
+                            Expression::new_string_literal(
                               SPAN,
-                              ast.str(&p.key.name().unwrap_or(Cow::from(""))),
+                              Str::from_str_in(name.as_ref(), ast),
                               None,
+                              ast,
                             )
                             .into()
-                        })
-                      } else {
-                        None
-                      }
-                    })),
+                          })
+                        } else {
+                          None
+                        }
+                      }),
+                      ast,
+                    ),
+                    ast,
                   )
                   .into(),
-              ]),
+                ],
+                ast,
+              ),
               false,
+              ast,
             );
           } else if let AstKind::ObjectAssignmentTarget(parent) = &parent {
             // the pattern side of an assignment target; its ids reach the walk
             // only through `visit_identifier_reference`
             if child_is_spread {
               let properties = &parent.properties;
-              path = ast.expression_call(
+              path = Expression::new_call_expression(
                 SPAN,
-                ast.expression_identifier(SPAN, ast.str(self.options.helper("_getRestElement"))),
-                NONE,
-                ast.vec_from_array([
-                  path.into(),
-                  ast
-                    .expression_array(
+                Expression::new_identifier(
+                  SPAN,
+                  Str::from_str_in(self.options.helper("_getRestElement"), ast),
+                  ast,
+                ),
+                None,
+                ArenaVec::from_array_in(
+                  [
+                    path.into(),
+                    Expression::new_array_expression(
                       SPAN,
-                      ast.vec_from_iter(properties.iter().map(|p| {
-                        match p {
-                          AssignmentTargetProperty::AssignmentTargetPropertyProperty(p) => {
-                            if let PropertyKey::StringLiteral(key) = &p.name {
-                              ast.expression_string_literal(SPAN, key.value, None).into()
-                            } else if let Some(key) = p.name.as_expression() {
-                              key.clone_in(ast.allocator).into()
-                            } else {
-                              ast
-                                .expression_string_literal(
+                      ArenaVec::from_iter_in(
+                        properties.iter().map(|p| {
+                          match p {
+                            AssignmentTargetProperty::AssignmentTargetPropertyProperty(p) => {
+                              if let PropertyKey::StaticStringLiteral(key) = &p.name {
+                                Expression::new_string_literal(SPAN, key.value, None, ast).into()
+                              } else if let Some(key) = p.name.as_expression() {
+                                key.clone_in(ast.allocator()).into()
+                              } else {
+                                let name = p
+                                  .name
+                                  .name()
+                                  .and_then(|name| name.into_cow_str())
+                                  .unwrap_or_default();
+                                Expression::new_string_literal(
                                   SPAN,
-                                  ast.str(&p.name.name().unwrap_or(Cow::from(""))),
+                                  Str::from_str_in(name.as_ref(), ast),
                                   None,
+                                  ast,
                                 )
                                 .into()
+                              }
+                            }
+                            // `{ c, ...r }`: a shorthand property binds its own name
+                            AssignmentTargetProperty::AssignmentTargetPropertyIdentifier(p) => {
+                              Expression::new_string_literal(SPAN, p.binding.name, None, ast).into()
                             }
                           }
-                          // `{ c, ...r }`: a shorthand property binds its own name
-                          AssignmentTargetProperty::AssignmentTargetPropertyIdentifier(p) => ast
-                            .expression_string_literal(SPAN, p.binding.name, None)
-                            .into(),
-                        }
-                      })),
+                        }),
+                        ast,
+                      ),
+                      ast,
                     )
                     .into(),
-                ]),
+                  ],
+                  ast,
+                ),
                 false,
+                ast,
               );
             } else if let Some(AstKind::AssignmentTargetPropertyProperty(prop)) = child {
-              if let PropertyKey::StringLiteral(key) = &prop.name {
-                path = ast
-                  .member_expression_computed(
-                    SPAN,
-                    path,
-                    ast.expression_string_literal(SPAN, key.value, None),
-                    false,
-                  )
-                  .into();
-              } else if let Some(key) = prop.name.as_expression() {
-                let key = key.clone_in(ast.allocator);
-                path = ast
-                  .member_expression_computed(SPAN, path, key, false)
-                  .into();
-              } else if let PropertyKey::StaticIdentifier(key) = &prop.name {
-                path = ast
-                  .member_expression_static(SPAN, path, ast.identifier_name(SPAN, key.name), false)
-                  .into()
-              }
-            } else if let Some(AstKind::AssignmentTargetPropertyIdentifier(prop)) = child {
-              path = ast
-                .member_expression_static(
+              if let PropertyKey::StaticStringLiteral(key) = &prop.name {
+                path = MemberExpression::new_computed_member_expression(
                   SPAN,
                   path,
-                  ast.identifier_name(SPAN, prop.binding.name),
+                  Expression::new_string_literal(SPAN, key.value, None, ast),
                   false,
+                  ast,
+                )
+                .into();
+              } else if let Some(key) = prop.name.as_expression() {
+                let key = key.clone_in(ast.allocator());
+                path =
+                  MemberExpression::new_computed_member_expression(SPAN, path, key, false, ast)
+                    .into();
+              } else if let PropertyKey::StaticIdentifier(key) = &prop.name {
+                path = MemberExpression::new_static_member_expression(
+                  SPAN,
+                  path,
+                  IdentifierName::new(SPAN, key.name, ast),
+                  false,
+                  ast,
                 )
                 .into()
+              }
+            } else if let Some(AstKind::AssignmentTargetPropertyIdentifier(prop)) = child {
+              path = MemberExpression::new_static_member_expression(
+                SPAN,
+                path,
+                IdentifierName::new(SPAN, prop.binding.name, ast),
+                false,
+                ast,
+              )
+              .into()
             }
           } else if let AstKind::ArrayAssignmentTarget(parent) = &parent {
             let index = parent
@@ -314,41 +382,53 @@ impl<'a> CodegenContext<'a> {
               })
               .unwrap();
             if child_is_spread {
-              path = ast.expression_call(
+              path = Expression::new_call_expression(
                 SPAN,
-                ast
-                  .member_expression_static(SPAN, path, ast.identifier_name(SPAN, "slice"), false)
-                  .into(),
-                NONE,
-                ast.vec1(Argument::NumericLiteral(ast.alloc_numeric_literal(
-                  SPAN,
-                  index as f64,
-                  None,
-                  NumberBase::Decimal,
-                ))),
-                false,
-              );
-            } else {
-              path = ast
-                .member_expression_computed(
+                MemberExpression::new_static_member_expression(
                   SPAN,
                   path,
-                  ast.expression_numeric_literal(SPAN, index as f64, None, NumberBase::Decimal),
+                  IdentifierName::new(SPAN, "slice", ast),
                   false,
+                  ast,
                 )
-                .into();
+                .into(),
+                None,
+                ArenaVec::from_value_in(
+                  Argument::NumericLiteral(NumericLiteral::boxed(SPAN, index as f64, None, ast)),
+                  ast,
+                ),
+                false,
+                ast,
+              );
+            } else {
+              path = MemberExpression::new_computed_member_expression(
+                SPAN,
+                path,
+                Expression::new_numeric_literal(SPAN, index as f64, None, ast),
+                false,
+                ast,
+              )
+              .into();
             }
           } else if let AstKind::AssignmentTargetWithDefault(parent) = &parent {
             // `[x = 2]`: the default applies where it was written
-            path = ast.expression_call(
+            path = Expression::new_call_expression(
               SPAN,
-              ast.expression_identifier(SPAN, ast.str(self.options.helper("_getDefaultValue"))),
-              NONE,
-              ast.vec_from_array([
-                path.into(),
-                gen_getter(parent.init.clone_in(ast.allocator), ast).into(),
-              ]),
+              Expression::new_identifier(
+                SPAN,
+                Str::from_str_in(self.options.helper("_getDefaultValue"), ast),
+                ast,
+              ),
+              None,
+              ArenaVec::from_array_in(
+                [
+                  path.into(),
+                  gen_getter(parent.init.clone_in(ast.allocator()), ast).into(),
+                ],
+                ast,
+              ),
               false,
+              ast,
             );
           } else if let AstKind::AssignmentExpression(parent) = &parent
             && (parent.left.span().eq(&id.span)
@@ -362,15 +442,23 @@ impl<'a> CodegenContext<'a> {
             // assignment expressions here, as aliases are parsed as expressions.
             // Applied where it is written, so a default on an outer level wraps
             // only the accessor built so far.
-            path = ast.expression_call(
+            path = Expression::new_call_expression(
               SPAN,
-              ast.expression_identifier(SPAN, ast.str(self.options.helper("_getDefaultValue"))),
-              NONE,
-              ast.vec_from_array([
-                path.into(),
-                gen_getter(parent.right.clone_in(ast.allocator), ast).into(),
-              ]),
+              Expression::new_identifier(
+                SPAN,
+                Str::from_str_in(self.options.helper("_getDefaultValue"), ast),
+                ast,
+              ),
+              None,
+              ArenaVec::from_array_in(
+                [
+                  path.into(),
+                  gen_getter(parent.right.clone_in(ast.allocator()), ast).into(),
+                ],
+                ast,
+              ),
               false,
+              ast,
             );
           }
         }

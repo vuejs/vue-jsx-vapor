@@ -1,12 +1,11 @@
 use napi::bindgen_prelude::Either3;
-use oxc_allocator::TakeIn;
-use oxc_ast::{
-  NONE,
-  ast::{
-    Expression, FormalParameterKind, JSXAttributeItem, JSXAttributeValue, JSXChild, JSXElement,
-    NumberBase, ObjectPropertyKind,
-  },
+use oxc_allocator::{ArenaVec, GetAllocator, TakeIn};
+use oxc_ast::ast::{
+  Expression, FormalParameterKind, FormalParameters, JSXAttributeItem, JSXAttributeName,
+  JSXAttributeValue, JSXChild, JSXClosingElement, JSXElement, JSXElementName, JSXOpeningElement,
+  ObjectPropertyKind, PropertyKey, Str,
 };
+
 use oxc_semantic::ScopeFlags;
 use oxc_span::{GetSpan, SPAN, Span};
 
@@ -52,32 +51,35 @@ pub unsafe fn transform_v_slots<'a>(
       && let Some(exp) = exp.expression.as_expression_mut()
       && let Some(maybe_slots) = is_slots_expression(exp)
     {
-      unsafe { &mut *node_ptr }.opening_element.attributes.push(
-        ast.jsx_attribute_item_attribute(
+      unsafe { &mut *node_ptr }
+        .opening_element
+        .attributes
+        .push(JSXAttributeItem::new_attribute(
           SPAN,
-          ast.jsx_attribute_name_identifier(SPAN, "v-slots"),
-          Some(
-            ast.jsx_attribute_value_expression_container(
-              SPAN,
-              if maybe_slots {
-                ast.expression_call(
+          JSXAttributeName::new_identifier(SPAN, "v-slots", ast),
+          Some(JSXAttributeValue::new_expression_container(
+            SPAN,
+            if maybe_slots {
+              Expression::new_call_expression(
+                SPAN,
+                Expression::new_identifier(
                   SPAN,
-                  ast.expression_identifier(
-                    SPAN,
-                    ast.str(context.options.helper("_normalizeSlots")),
-                  ),
-                  NONE,
-                  ast.vec1(exp.take_in(ast.allocator).into()),
-                  false,
-                )
-              } else {
-                exp.take_in(ast.allocator)
-              }
-              .into(),
-            ),
-          ),
-        ),
-      );
+                  Str::from_str_in(context.options.helper("_normalizeSlots"), ast),
+                  ast,
+                ),
+                None,
+                ArenaVec::from_value_in(exp.take_in(&ast.allocator()).into(), ast),
+                false,
+                ast,
+              )
+            } else {
+              exp.take_in(&ast.allocator())
+            }
+            .into(),
+            ast,
+          )),
+          ast,
+        ));
       if let JSXAttributeItem::Attribute(attribute) =
         node.opening_element.attributes.last_mut().unwrap()
       {
@@ -97,17 +99,19 @@ pub unsafe fn transform_v_slots<'a>(
       && let Some(expression) = value.expression.as_expression_mut()
     {
       if expression.is_function() {
-        *expression = ast.expression_object(
+        *expression = Expression::new_object_expression(
           SPAN,
-          ast.vec1(ast.object_property_kind_object_property(
-            SPAN,
-            oxc_ast::ast::PropertyKind::Init,
-            ast.property_key_static_identifier(SPAN, "default"),
-            expression.take_in(context.allocator),
-            false,
-            false,
-            false,
-          )),
+          ArenaVec::from_value_in(
+            ObjectPropertyKind::new_object_property(
+              SPAN,
+              PropertyKey::new_static_identifier(SPAN, "default", ast),
+              expression.take_in(&context.allocator),
+              false,
+              ast,
+            ),
+            ast,
+          ),
+          ast,
         )
       }
 
@@ -121,7 +125,7 @@ pub unsafe fn transform_v_slots<'a>(
         let semantic = context.options.semantic.as_ptr();
         if !is_dynamic_slots_component(directives.tag_name)
           && !obj.properties.iter().any(|p| match p {
-            ObjectPropertyKind::ObjectProperty(p) => p.computed || !p.value.is_function(),
+            ObjectPropertyKind::ObjectProperty(p) => p.key.is_computed() || !p.value.is_function(),
             _ => true,
           })
         {
@@ -156,7 +160,7 @@ pub unsafe fn transform_v_slots<'a>(
       let mut exp = if has_dynamic_slots {
         context.process_expression(expression).0
       } else {
-        expression.take_in(context.allocator)
+        expression.take_in(&context.allocator)
       };
       Some(Box::new(move || {
         if let Some(NodeTypes::VNodeCall(vnode_call)) =
@@ -184,49 +188,51 @@ pub unsafe fn transform_v_slots<'a>(
               if !is_for_component {
                 for prop in obj.properties.iter_mut() {
                   if let ObjectPropertyKind::ObjectProperty(prop) = prop {
-                    prop.value = ast.expression_call(
+                    prop.value = Expression::new_call_expression(
                       SPAN,
-                      ast.expression_identifier(
+                      Expression::new_identifier(
                         SPAN,
-                        ast.str(context.options.helper("_normalizeSlot")),
+                        Str::from_str_in(context.options.helper("_normalizeSlot"), ast),
+                        ast,
                       ),
-                      NONE,
-                      ast.vec1(prop.value.take_in(context.allocator).into()),
+                      None,
+                      ArenaVec::from_value_in(prop.value.take_in(&context.allocator).into(), ast),
                       false,
+                      ast,
                     )
                   }
                 }
               }
               obj.properties.insert(
                 0,
-                ast.object_property_kind_object_property(
+                ObjectPropertyKind::new_object_property(
                   SPAN,
-                  oxc_ast::ast::PropertyKind::Init,
-                  ast.property_key_static_identifier(SPAN, "_"),
-                  ast.expression_numeric_literal(SPAN, 1_f64, None, NumberBase::Decimal),
+                  PropertyKey::new_static_identifier(SPAN, "_", ast),
+                  Expression::new_numeric_literal(SPAN, 1_f64, None, ast),
                   false,
-                  false,
-                  false,
+                  ast,
                 ),
               );
             }
           }
           if has_dynamic_slots {
             if is_for_component {
-              exp = ast.expression_object(
+              exp = Expression::new_object_expression(
                 SPAN,
-                ast.vec_from_array([
-                  ast.object_property_kind_spread_property(SPAN, exp),
-                  ast.object_property_kind_object_property(
-                    SPAN,
-                    oxc_ast::ast::PropertyKind::Init,
-                    ast.property_key_static_identifier(SPAN, "_"),
-                    ast.expression_numeric_literal(SPAN, 2_f64, None, NumberBase::Decimal),
-                    false,
-                    false,
-                    false,
-                  ),
-                ]),
+                ArenaVec::from_array_in(
+                  [
+                    ObjectPropertyKind::new_spread_property(SPAN, exp, ast),
+                    ObjectPropertyKind::new_object_property(
+                      SPAN,
+                      PropertyKey::new_static_identifier(SPAN, "_", ast),
+                      Expression::new_numeric_literal(SPAN, 2_f64, None, ast),
+                      false,
+                      ast,
+                    ),
+                  ],
+                  ast,
+                ),
+                ast,
               );
             }
             patch_flag |= PatchFlags::DynamicSlots as i32;
@@ -263,63 +269,68 @@ fn proccess_default_children<'a>(
       node_id,
       ScopeFlags::Arrow | ScopeFlags::Function,
     );
-    let default_slot = ast.object_property_kind_object_property(
+    let default_slot = ObjectPropertyKind::new_object_property(
       SPAN,
-      oxc_ast::ast::PropertyKind::Init,
-      ast.property_key_static_identifier(SPAN, "default"),
-      ast.expression_arrow_function_with_scope_id_and_pure_and_pife(
+      PropertyKey::new_static_identifier(SPAN, "default", ast),
+      Expression::new_arrow_function_expression_with_scope_id_and_pure_and_pife(
         SPAN,
-        true,
         false,
-        NONE,
-        ast.alloc_formal_parameters(
+        None,
+        FormalParameters::boxed(
           SPAN,
           FormalParameterKind::ArrowFormalParameters,
-          ast.vec(),
-          NONE,
+          ArenaVec::new_in(ast),
+          None,
+          ast,
         ),
-        NONE,
-        ast.alloc_function_body(
-          SPAN,
-          ast.vec(),
-          ast.vec1(
-            ast.statement_expression(
-              SPAN,
-              ast.expression_jsx_element(
-                Span::new(0, 0),
-                ast.jsx_opening_element(
-                  SPAN,
-                  ast.jsx_element_name_identifier(SPAN, ""),
-                  NONE,
-                  ast.vec(),
-                ),
-                unsafe { &mut *node_ptr }
-                  .children
-                  .take_in(context.allocator),
-                Some(ast.jsx_closing_element(SPAN, ast.jsx_element_name_identifier(SPAN, ""))),
-              ),
-            ),
+        None,
+        Expression::new_jsx_element(
+          Span::new(0, 0),
+          JSXOpeningElement::boxed(
+            SPAN,
+            JSXElementName::new_identifier(SPAN, "", ast),
+            None,
+            ArenaVec::new_in(ast),
+            ast,
           ),
-        ),
+          unsafe { &mut *node_ptr }
+            .children
+            .take_in(&context.allocator),
+          Some(JSXClosingElement::boxed(
+            SPAN,
+            JSXElementName::new_identifier(SPAN, "", ast),
+            ast,
+          )),
+          ast,
+        )
+        .into(),
         scope_id,
         false,
         false,
+        ast,
       ),
       false,
-      false,
-      false,
+      ast,
     );
     match expression {
       Expression::ObjectExpression(obj) => {
         obj.properties.insert(0, default_slot);
       }
       Expression::Identifier(_) => {
-        *expression = ast.expression_object(
+        *expression = Expression::new_object_expression(
           SPAN,
-          ast.vec_from_array([
-            default_slot,
-            ast.object_property_kind_spread_property(SPAN, expression.take_in(ast.allocator)),
-          ]),
+          ArenaVec::from_array_in(
+            [
+              default_slot,
+              ObjectPropertyKind::new_spread_property(
+                SPAN,
+                expression.take_in(&ast.allocator()),
+                ast,
+              ),
+            ],
+            ast,
+          ),
+          ast,
         );
       }
       _ => {}

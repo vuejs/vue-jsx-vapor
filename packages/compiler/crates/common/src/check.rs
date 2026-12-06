@@ -1,9 +1,7 @@
-use oxc_ast::{
-  AstKind,
-  ast::{
-    ArrayExpressionElement, Expression, IdentifierReference, JSXAttributeItem, JSXAttributeName,
-    JSXAttributeValue, JSXElement, JSXElementName, ObjectPropertyKind,
-  },
+use oxc_ast::AstKind;
+use oxc_ast::ast::{
+  ArrayExpressionElement, Expression, IdentifierReference, JSXAttributeItem, JSXAttributeName,
+  JSXAttributeValue, JSXElement, JSXElementName, ObjectPropertyKind,
 };
 use oxc_span::GetSpan;
 use phf::phf_set;
@@ -46,12 +44,10 @@ pub fn is_constant_node(node: &Expression) -> bool {
     Expression::ObjectExpression(node) => {
       node.properties.iter().all(|prop| match prop {
         // { bar() {} } object methods are not considered static nodes
+        ObjectPropertyKind::MethodProperty(_) => false,
         ObjectPropertyKind::ObjectProperty(prop) => {
-          if prop.method {
-            return false;
-          }
           // { foo: 1 }
-          (!prop.computed || is_constant_node(prop.key.to_expression()))
+          (!prop.key.is_computed() || is_constant_node(prop.key.to_expression()))
             && is_constant_node(&prop.value)
         }
         ObjectPropertyKind::SpreadProperty(prop) => is_constant_node(&prop.argument),
@@ -167,7 +163,7 @@ pub fn is_html_annotation_xml(node: &JSXElement) -> bool {
       };
       matches!(&attr.name, JSXAttributeName::Identifier(name) if name.name == "encoding")
         && matches!(&attr.value, Some(JSXAttributeValue::StringLiteral(value))
-          if matches!(value.value.as_str(), "text/html" | "application/xhtml+xml"))
+          if matches!(value.value.as_str(), Some("text/html" | "application/xhtml+xml")))
     })
 }
 
@@ -510,7 +506,7 @@ fn is_referenced(node: &IdentifierReference, parent: AstKind) -> bool {
 
     // yes: () => NODE
     // no: (NODE) => {}
-    AstKind::ArrowFunctionExpression(parent) => parent.body.span.eq(&node.span),
+    AstKind::ArrowFunctionExpression(parent) => parent.body.span().eq(&node.span),
 
     // no: class { #NODE; }
     // no: class { get #NODE() {} }
@@ -523,7 +519,9 @@ fn is_referenced(node: &IdentifierReference, parent: AstKind) -> bool {
     // no: class { NODE() {} }
     // yes: class { [NODE]() {} }
     // no: class { foo(NODE) {} }
-    AstKind::MethodDefinition(parent) => parent.key.span().eq(&node.span) && parent.computed,
+    AstKind::MethodDefinition(parent) => {
+      parent.key.span().eq(&node.span) && parent.key.is_computed()
+    }
 
     // yes: { [NODE]: "" }
     // no: { NODE: "" }
@@ -533,14 +531,16 @@ fn is_referenced(node: &IdentifierReference, parent: AstKind) -> bool {
     // no: class { NODE = value; }
     // yes: class { [NODE] = value; }
     // yes: class { key = NODE; }
-    AstKind::PropertyDefinition(parent) if parent.key.span().eq(&node.span) => parent.computed,
+    AstKind::PropertyDefinition(parent) if parent.key.span().eq(&node.span) => {
+      parent.key.is_computed()
+    }
     AstKind::AccessorProperty(parent) => parent.key.span() != node.span,
 
     // no: class NODE {}
     // yes: class Foo extends NODE {}
     AstKind::Class(parent) => {
-      if let Some(super_class) = &parent.super_class {
-        super_class.span().eq(&node.span)
+      if let Some(heritage) = &parent.heritage {
+        heritage.expression.span().eq(&node.span)
       } else {
         false
       }
@@ -610,7 +610,7 @@ fn is_referenced(node: &IdentifierReference, parent: AstKind) -> bool {
 
     // no: new.NODE
     // no: NODE.target
-    AstKind::MetaProperty(_) => false,
+    AstKind::ImportMeta(_) | AstKind::NewTarget(_) => false,
 
     // yes: enum X { Foo = NODE }
     // no: enum X { NODE }
@@ -618,7 +618,9 @@ fn is_referenced(node: &IdentifierReference, parent: AstKind) -> bool {
 
     // yes: { [NODE]: value }
     // no: { NODE: value }
-    AstKind::TSPropertySignature(parent) if parent.key.span().eq(&node.span) => parent.computed,
+    AstKind::TSPropertySignature(parent) if parent.key.span().eq(&node.span) => {
+      parent.key.is_computed()
+    }
     _ => true,
   }
 }

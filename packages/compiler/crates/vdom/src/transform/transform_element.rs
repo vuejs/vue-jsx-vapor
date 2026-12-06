@@ -1,16 +1,15 @@
+use oxc_allocator::{ArenaVec, CloneIn, GetAllocator, TakeIn};
+use oxc_ast::ast::{
+  ArrayExpression, Expression, JSXAttribute, JSXAttributeItem, JSXAttributeName, JSXAttributeValue,
+  JSXChild, JSXClosingElement, JSXElement, JSXElementName, JSXExpression, JSXOpeningElement,
+  ObjectProperty, ObjectPropertyKind, PropertyKey, Str,
+};
 use std::borrow::Cow;
 
 use indexmap::IndexSet;
 use napi::{Either, bindgen_prelude::Either3};
-use oxc_allocator::{CloneIn, TakeIn};
-use oxc_ast::{
-  AstBuilder, NONE,
-  ast::{
-    ArrayExpression, Expression, JSXAttribute, JSXAttributeItem, JSXAttributeName,
-    JSXAttributeValue, JSXChild, JSXElement, JSXExpression, ObjectProperty, ObjectPropertyKind,
-    PropertyKind,
-  },
-};
+
+use oxc_ast::builder::AstBuilder;
 use oxc_span::{GetSpan, SPAN};
 
 use crate::{
@@ -42,23 +41,33 @@ pub unsafe fn transform_element<'a>(
   context: &'a TransformContext<'a>,
   parent_node: &'a mut JSXChild<'a>,
 ) -> Option<Box<dyn FnOnce() + 'a>> {
-  let ast = &context.ast;
+  let ast = context.ast;
   // <></> => <Fragment></Fragment>
   if let JSXChild::Fragment(node) = unsafe { &mut *context_node }
     // skip v-if / v-for generated fragment
     && node.span.end > node.span.start
   {
-    let name = ast.jsx_element_name_identifier(SPAN, ast.str(context.options.helper("_Fragment")));
-    *unsafe { &mut *context_node } = ast.jsx_child_element(
+    let name = JSXElementName::new_identifier(
+      SPAN,
+      Str::from_str_in(context.options.helper("_Fragment"), ast),
+      ast,
+    );
+    *unsafe { &mut *context_node } = JSXChild::new_element(
       node.span,
-      ast.jsx_opening_element(
+      JSXOpeningElement::boxed(
         node.opening_fragment.span,
         name.clone_in(context.allocator),
-        NONE,
-        ast.vec(),
+        None,
+        ArenaVec::new_in(ast),
+        ast,
       ),
-      node.children.take_in(context.allocator),
-      Some(ast.jsx_closing_element(node.closing_fragment.span, name)),
+      node.children.take_in(&context.allocator),
+      Some(JSXClosingElement::boxed(
+        node.closing_fragment.span,
+        name,
+        ast,
+      )),
+      ast,
     );
     directives.is_component = true;
     if let JSXChild::Element(node) = unsafe { &mut *context_node } {
@@ -182,16 +191,20 @@ pub unsafe fn transform_element<'a>(
       if !is_fragment && is_component {
         should_use_block = true;
       }
-      Some(ast.expression_array(
+      Some(Expression::new_array_expression(
         SPAN,
-        ast.vec_from_iter(dynamic_prop_names.into_iter().map(|name| {
-          if name.starts_with("\"") {
-            ast.expression_identifier(SPAN, ast.str(&name))
-          } else {
-            ast.expression_string_literal(SPAN, ast.str(&name), None)
-          }
-          .into()
-        })),
+        ArenaVec::from_iter_in(
+          dynamic_prop_names.into_iter().map(|name| {
+            if name.starts_with("\"") {
+              Expression::new_identifier(SPAN, Str::from_str_in(&name, ast), ast)
+            } else {
+              Expression::new_string_literal(SPAN, Str::from_str_in(&name, ast), None, ast)
+            }
+            .into()
+          }),
+          ast,
+        ),
+        ast,
       ))
     } else {
       None
@@ -251,7 +264,7 @@ pub fn build_props<'a>(
   is_component: bool,
   collect_name: bool,
 ) -> PropsResult<'a> {
-  let ast = &context.ast;
+  let ast = context.ast;
   let _node = node as *mut JSXElement;
   let props = &mut (unsafe { &mut *_node }).opening_element.attributes;
   let mut name_prop = None;
@@ -268,8 +281,8 @@ pub fn build_props<'a>(
     };
   }
 
-  let mut properties: oxc_allocator::Vec<ObjectPropertyKind> = ast.vec();
-  let mut merge_args: oxc_allocator::Vec<Expression> = ast.vec();
+  let mut properties: oxc_allocator::Vec<ObjectPropertyKind> = ArenaVec::new_in(ast);
+  let mut merge_args: oxc_allocator::Vec<Expression> = ArenaVec::new_in(ast);
   let mut runtime_directives = vec![];
   let has_children = !node.children.is_empty();
   let mut should_use_block = false;
@@ -288,14 +301,12 @@ pub fn build_props<'a>(
   // mark template ref on v-for
   let ref_v_for_marker = || -> Option<ObjectPropertyKind> {
     if *context.options.in_v_for.borrow() > 0 {
-      Some(ast.object_property_kind_object_property(
+      Some(ObjectPropertyKind::new_object_property(
         SPAN,
-        PropertyKind::Init,
-        ast.property_key_static_identifier(SPAN, "ref_for"),
-        ast.expression_boolean_literal(SPAN, true),
+        PropertyKey::new_static_identifier(SPAN, "ref_for", ast),
+        Expression::new_boolean_literal(SPAN, true, ast),
         false,
-        false,
-        false,
+        ast,
       ))
     } else {
       None
@@ -308,10 +319,13 @@ pub fn build_props<'a>(
     let ObjectPropertyKind::ObjectProperty(prop) = prop else {
       return;
     };
-    let ObjectProperty { key, computed, .. } = prop.as_ref();
+    let ObjectProperty { key, .. } = prop.as_ref();
     let mut value = &prop.value;
-    if !computed {
-      let name = key.name().unwrap_or_default();
+    if !key.is_computed() {
+      let name = key
+        .name()
+        .and_then(|name| name.into_cow_str())
+        .unwrap_or_default();
       let is_event_handler = is_event(&name);
       if is_event_handler && !is_component &&
       // omit the flag for click handlers because hydration gives click
@@ -383,7 +397,7 @@ pub fn build_props<'a>(
         {
           continue;
         }
-        let ast = &context.ast;
+        let ast = context.ast;
         let name_splited = resolve_prop_name(match &prop.name {
           JSXAttributeName::Identifier(name) => name.name.as_str(),
           JSXAttributeName::NamespacedName(name) => name.namespace.name.as_str(),
@@ -392,7 +406,7 @@ pub fn build_props<'a>(
           unreachable!()
         };
         if collect_name && *name == "name" {
-          name_prop = Some(prop.take_in(context.allocator));
+          name_prop = Some(prop.take_in(&context.allocator));
           continue;
         }
 
@@ -429,19 +443,27 @@ pub fn build_props<'a>(
             {
               // v-on={obj} -> toHandlers(obj)
               if !properties.is_empty() {
-                merge_args
-                  .push(ast.expression_object(node.span, dedupe_properties(properties, ast)));
+                merge_args.push(Expression::new_object_expression(
+                  node.span,
+                  dedupe_properties(properties, ast),
+                  ast,
+                ));
               }
-              let mut args = ast.vec1(expression.into());
+              let mut args = ArenaVec::from_value_in(expression.into(), ast);
               if !is_component {
-                args.push(ast.expression_boolean_literal(SPAN, true).into())
+                args.push(Expression::new_boolean_literal(SPAN, true, ast).into())
               }
-              merge_args.push(ast.expression_call(
+              merge_args.push(Expression::new_call_expression(
                 SPAN,
-                ast.expression_identifier(SPAN, ast.str(context.options.helper("_toHandlers"))),
-                NONE,
+                Expression::new_identifier(
+                  SPAN,
+                  Str::from_str_in(context.options.helper("_toHandlers"), ast),
+                  ast,
+                ),
+                None,
                 args,
                 false,
+                ast,
               ));
             } else {
               context.options.on_error.as_ref()(ErrorCodes::VOnNoExpression.message(), prop.span);
@@ -546,9 +568,13 @@ pub fn build_props<'a>(
           properties.push(marker)
         };
         if !properties.is_empty() {
-          merge_args.push(ast.expression_object(node.span, dedupe_properties(properties, ast)));
+          merge_args.push(Expression::new_object_expression(
+            node.span,
+            dedupe_properties(properties, ast),
+            ast,
+          ));
         }
-        merge_args.push(prop.argument.take_in(ast.allocator));
+        merge_args.push(prop.argument.take_in(&ast.allocator()));
       }
     }
   }
@@ -557,30 +583,42 @@ pub fn build_props<'a>(
   let mut props_expression = if !merge_args.is_empty() {
     // close up any not-yet-merged props
     if !properties.is_empty() {
-      merge_args.push(ast.expression_object(node.span, dedupe_properties(properties, ast)));
+      merge_args.push(Expression::new_object_expression(
+        node.span,
+        dedupe_properties(properties, ast),
+        ast,
+      ));
     }
     if merge_args.len() > 1 {
       let merge_props = if context.options.merge_props {
         context.options.helper("_mergeProps")
       } else {
         if !matches!(merge_args[0], Expression::ObjectExpression(_)) {
-          merge_args.insert(0, ast.expression_object(SPAN, ast.vec()));
+          merge_args.insert(
+            0,
+            Expression::new_object_expression(SPAN, ArenaVec::new_in(ast), ast),
+          );
         }
         "Object.assign"
       };
-      Some(ast.expression_call(
+      Some(Expression::new_call_expression(
         node.span,
-        ast.expression_identifier(SPAN, ast.str(merge_props)),
-        NONE,
-        ast.vec_from_iter(merge_args.into_iter().map(|arg| arg.into())),
+        Expression::new_identifier(SPAN, Str::from_str_in(merge_props, ast), ast),
+        None,
+        ArenaVec::from_iter_in(merge_args.into_iter().map(|arg| arg.into()), ast),
         false,
+        ast,
       ))
     } else {
       // no need for a mergeProps call
       Some(merge_args.remove(0))
     }
   } else if !properties.is_empty() {
-    Some(ast.expression_object(node.span, dedupe_properties(properties, ast)))
+    Some(Expression::new_object_expression(
+      node.span,
+      dedupe_properties(properties, ast),
+      ast,
+    ))
   } else {
     None
   };
@@ -623,8 +661,11 @@ pub fn build_props<'a>(
         for property in &mut object_expression.properties {
           if let ObjectPropertyKind::ObjectProperty(property) = property {
             let key = &property.key;
-            let name = key.name().unwrap_or_default();
-            if !property.computed {
+            let name = key
+              .name()
+              .and_then(|name| name.into_cow_str())
+              .unwrap_or_default();
+            if !key.is_computed() {
               if name == "class" {
                 class_prop = Some(property);
               } else if name == "style" {
@@ -641,12 +682,17 @@ pub fn build_props<'a>(
           if let Some(class_prop) = class_prop
             && !matches!(class_prop.value, Expression::StringLiteral(_))
           {
-            class_prop.value = ast.expression_call(
+            class_prop.value = Expression::new_call_expression(
               SPAN,
-              ast.expression_identifier(SPAN, ast.str(context.options.helper("_normalizeClass"))),
-              NONE,
-              ast.vec1(class_prop.value.take_in(ast.allocator).into()),
+              Expression::new_identifier(
+                SPAN,
+                Str::from_str_in(context.options.helper("_normalizeClass"), ast),
+                ast,
+              ),
+              None,
+              ArenaVec::from_value_in(class_prop.value.take_in(&ast.allocator()).into(), ast),
               false,
+              ast,
             )
           }
           if let Some(style_prop) = style_prop
@@ -654,22 +700,32 @@ pub fn build_props<'a>(
             // so use `hasStyleBinding` to ensure that it is a dynamic style binding
             && (has_style_binding || matches!(style_prop.value, Expression::ArrayExpression(_)))
           {
-            style_prop.value = ast.expression_call(
+            style_prop.value = Expression::new_call_expression(
               SPAN,
-              ast.expression_identifier(SPAN, ast.str(context.options.helper("_normalizeStyle"))),
-              NONE,
-              ast.vec1(style_prop.value.take_in(ast.allocator).into()),
+              Expression::new_identifier(
+                SPAN,
+                Str::from_str_in(context.options.helper("_normalizeStyle"), ast),
+                ast,
+              ),
+              None,
+              ArenaVec::from_value_in(style_prop.value.take_in(&ast.allocator()).into(), ast),
               false,
+              ast,
             )
           }
         } else {
           // dynamic key binding, wrap with `normalizeProps`
-          *props_expression = ast.expression_call(
+          *props_expression = Expression::new_call_expression(
             SPAN,
-            ast.expression_identifier(SPAN, ast.str(context.options.helper("_normalizeProps"))),
-            NONE,
-            ast.vec1(props_expression.take_in(ast.allocator).into()),
+            Expression::new_identifier(
+              SPAN,
+              Str::from_str_in(context.options.helper("_normalizeProps"), ast),
+              ast,
+            ),
+            None,
+            ArenaVec::from_value_in(props_expression.take_in(&ast.allocator()).into(), ast),
             false,
+            ast,
           )
         }
       }
@@ -677,32 +733,43 @@ pub fn build_props<'a>(
       Expression::CallExpression(_) => (),
       // single v-bind
       _ => {
-        *props_expression = ast.expression_call(
+        *props_expression = Expression::new_call_expression(
           SPAN,
-          ast.expression_identifier(SPAN, ast.str(context.options.helper("_normalizeProps"))),
-          NONE,
-          ast.vec1(
-            ast
-              .expression_call(
+          Expression::new_identifier(
+            SPAN,
+            Str::from_str_in(context.options.helper("_normalizeProps"), ast),
+            ast,
+          ),
+          None,
+          ArenaVec::from_value_in(
+            Expression::new_call_expression(
+              SPAN,
+              Expression::new_identifier(
                 SPAN,
-                ast.expression_identifier(
-                  SPAN,
-                  ast.str(context.options.helper("_guardReactiveProps")),
-                ),
-                NONE,
-                ast.vec1(props_expression.take_in(ast.allocator).into()),
-                false,
-              )
-              .into(),
+                Str::from_str_in(context.options.helper("_guardReactiveProps"), ast),
+                ast,
+              ),
+              None,
+              ArenaVec::from_value_in(props_expression.take_in(&ast.allocator()).into(), ast),
+              false,
+              ast,
+            )
+            .into(),
+            ast,
           ),
           false,
+          ast,
         )
       }
     }
   }
 
   let directives = if !runtime_directives.is_empty() {
-    Some(ast.array_expression(SPAN, ast.vec_from_iter(runtime_directives)))
+    Some(ArrayExpression::new(
+      SPAN,
+      ArenaVec::from_iter_in(runtime_directives, ast),
+      ast,
+    ))
   } else {
     None
   };
@@ -727,43 +794,51 @@ pub fn dedupe_properties<'a>(
   properties: &mut oxc_allocator::Vec<'a, ObjectPropertyKind<'a>>,
   ast: &'a AstBuilder<'a>,
 ) -> oxc_allocator::Vec<'a, ObjectPropertyKind<'a>> {
-  let mut deduped = ast.vec();
+  let mut deduped = ArenaVec::new_in(ast);
 
   for mut property in properties.drain(..) {
     match &mut property {
       // dynamic keys are always allowed
       ObjectPropertyKind::SpreadProperty(_) => deduped.push(property),
+      ObjectPropertyKind::MethodProperty(_) => deduped.push(property),
       ObjectPropertyKind::ObjectProperty(prop) => {
-        if prop.computed {
+        if prop.key.is_computed() {
           deduped.push(property);
-        } else if let Some(name) = prop.key.name() {
+        } else if let Some(name) = prop.key.name().and_then(|name| name.into_cow_str()) {
           let name = name.as_ref();
           if (name == "style" || name == "class" || is_event(name))
             && let Some(existing) = deduped.iter_mut().find(|i| match i {
               ObjectPropertyKind::ObjectProperty(i) => i
                 .key
                 .name()
-                .map(|key_name| key_name.eq(name))
+                .and_then(|key_name| key_name.into_cow_str())
+                .map(|key_name| key_name.as_ref() == name)
                 .unwrap_or_default(),
-              ObjectPropertyKind::SpreadProperty(_) => false,
+              ObjectPropertyKind::SpreadProperty(_) | ObjectPropertyKind::MethodProperty(_) => {
+                false
+              }
             })
             && let ObjectPropertyKind::ObjectProperty(existing) = existing
           {
             if let Expression::ArrayExpression(value) = &mut existing.value {
               value
                 .elements
-                .push(prop.value.take_in(ast.allocator).into());
+                .push(prop.value.take_in(&ast.allocator()).into());
             } else {
-              existing.value = ast.expression_array(
+              existing.value = Expression::new_array_expression(
                 existing.span(),
-                ast.vec_from_array([
-                  existing.value.take_in(ast.allocator).into(),
-                  prop.value.take_in(ast.allocator).into(),
-                ]),
+                ArenaVec::from_array_in(
+                  [
+                    existing.value.take_in(&ast.allocator()).into(),
+                    prop.value.take_in(&ast.allocator()).into(),
+                  ],
+                  ast,
+                ),
+                ast,
               )
             }
           } else {
-            deduped.push(property.take_in(ast.allocator));
+            deduped.push(property.take_in(&ast.allocator()));
           };
         }
       }
@@ -778,10 +853,14 @@ pub fn build_directive_args<'a>(
   context: &'a TransformContext<'a>,
   runtime: &str,
 ) -> Expression<'a> {
-  let ast = &context.ast;
-  let mut dir_args = ast.vec();
+  let ast = context.ast;
+  let mut dir_args = ArenaVec::new_in(ast);
   // built-in directive with runtime
-  dir_args.push(ast.expression_identifier(SPAN, ast.str(runtime)));
+  dir_args.push(Expression::new_identifier(
+    SPAN,
+    Str::from_str_in(runtime, ast),
+    ast,
+  ));
   let exp_is_none = dir.exp.is_none();
   if let Some(exp) = dir.exp.as_mut() {
     dir_args.push(context.process_expression(exp).0);
@@ -793,28 +872,31 @@ pub fn build_directive_args<'a>(
   if !dir.modifiers.is_empty() {
     if arg_is_none {
       if exp_is_none {
-        dir_args.push(ast.expression_identifier(SPAN, "void 0"));
+        dir_args.push(Expression::new_identifier(SPAN, "void 0", ast));
       }
-      dir_args.push(ast.expression_identifier(SPAN, "void 0"));
+      dir_args.push(Expression::new_identifier(SPAN, "void 0", ast));
     }
-    dir_args.push(ast.expression_object(
+    dir_args.push(Expression::new_object_expression(
       SPAN,
-      ast.vec_from_iter(dir.modifiers.iter().map(|modifier| {
-        ast.object_property_kind_object_property(
-          SPAN,
-          PropertyKind::Init,
-          ast.property_key_static_identifier(SPAN, ast.str(modifier)),
-          ast.expression_boolean_literal(SPAN, true),
-          false,
-          false,
-          false,
-        )
-      })),
+      ArenaVec::from_iter_in(
+        dir.modifiers.iter().map(|modifier| {
+          ObjectPropertyKind::new_object_property(
+            SPAN,
+            PropertyKey::new_static_identifier(SPAN, Str::from_str_in(modifier, ast), ast),
+            Expression::new_boolean_literal(SPAN, true, ast),
+            false,
+            ast,
+          )
+        }),
+        ast,
+      ),
+      ast,
     ))
   }
 
-  ast.expression_array(
+  Expression::new_array_expression(
     SPAN,
-    ast.vec_from_iter(dir_args.into_iter().map(|arg| arg.into())),
+    ArenaVec::from_iter_in(dir_args.into_iter().map(|arg| arg.into()), ast),
+    ast,
   )
 }

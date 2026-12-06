@@ -1,11 +1,9 @@
-use std::cell::Cell;
-
-use oxc_allocator::{Allocator, FromIn, TakeIn};
-use oxc_ast::{
-  AstBuilder, NONE,
-  ast::{Expression, JSXChild, JSXClosingFragment, JSXFragment, JSXOpeningFragment},
+use oxc_allocator::{ArenaBox, ArenaVec, GetAllocator, TakeIn};
+use oxc_ast::ast::{
+  Expression, JSXAttributeItem, JSXAttributeName, JSXAttributeValue, JSXChild, JSXClosingElement,
+  JSXClosingFragment, JSXElementName, JSXFragment, JSXOpeningElement, JSXOpeningFragment,
 };
-use oxc_semantic::NodeId;
+use oxc_ast::builder::AstBuilder;
 use oxc_span::{GetSpan, SPAN, Span};
 
 use crate::{options::TransformOptions, text::is_empty_text};
@@ -13,34 +11,6 @@ use crate::{options::TransformOptions, text::is_empty_text};
 #[derive(Debug)]
 pub struct RootNode;
 impl<'a> RootNode {
-  #[allow(clippy::new_ret_no_self)]
-  pub fn new(allocator: &'a Allocator) -> JSXChild<'a> {
-    JSXChild::Fragment(oxc_allocator::Box::new_in(
-      JSXFragment::from_in(
-        JSXFragment {
-          node_id: Cell::new(NodeId::DUMMY),
-          span: Span::new(0, 1),
-          opening_fragment: JSXOpeningFragment::from_in(
-            JSXOpeningFragment {
-              node_id: Cell::new(NodeId::DUMMY),
-              span: SPAN,
-            },
-            allocator,
-          ),
-          children: oxc_allocator::Vec::new_in(allocator),
-          closing_fragment: JSXClosingFragment::from_in(
-            JSXClosingFragment {
-              node_id: Cell::new(NodeId::DUMMY),
-              span: SPAN,
-            },
-            allocator,
-          ),
-        },
-        allocator,
-      ),
-      allocator,
-    ))
-  }
   pub fn from(
     ast: &'a AstBuilder,
     options: &TransformOptions<'a>,
@@ -48,65 +18,71 @@ impl<'a> RootNode {
     ignore_fragment: bool,
     key: Option<i32>,
   ) -> JSXChild<'a> {
-    let allocator = ast.allocator;
+    let allocator = ast.allocator();
     let mut is_fragment = false;
     let key_attribute = key.map(|key| {
-      ast.jsx_attribute_item_attribute(
+      JSXAttributeItem::new_attribute(
         SPAN,
-        ast.jsx_attribute_name_identifier(SPAN, "key"),
-        Some(
-          ast.jsx_attribute_value_expression_container(
-            SPAN,
-            ast
-              .expression_numeric_literal(SPAN, key as f64, None, oxc_ast::ast::NumberBase::Decimal)
-              .into(),
-          ),
-        ),
+        JSXAttributeName::new_identifier(SPAN, "key", ast),
+        Some(JSXAttributeValue::new_expression_container(
+          SPAN,
+          Expression::new_numeric_literal(SPAN, key as f64, None, ast).into(),
+          ast,
+        )),
+        ast,
       )
     });
-    let children =
-      match expression {
-        Expression::JSXFragment(mut node) => {
-          is_fragment = true;
-          if ignore_fragment {
-            node.children.take_in(allocator)
-          } else {
-            if let Some(key_attribute) = key_attribute {
-              let fargment = options.helper("_Fragment");
-              ast.vec1(ast.jsx_child_element(
+    let children = match expression {
+      Expression::JSXFragment(mut node) => {
+        is_fragment = true;
+        if ignore_fragment {
+          node.children.take_in(&allocator)
+        } else {
+          if let Some(key_attribute) = key_attribute {
+            let fargment = options.helper("_Fragment");
+            ArenaVec::from_value_in(
+              JSXChild::new_element(
                 SPAN,
-                ast.jsx_opening_element(
+                JSXOpeningElement::boxed(
                   SPAN,
-                  ast.jsx_element_name_identifier_reference(SPAN, fargment),
-                  NONE,
-                  ast.vec1(key_attribute),
+                  JSXElementName::new_identifier_reference(SPAN, fargment, ast),
+                  None,
+                  ArenaVec::from_value_in(key_attribute, ast),
+                  ast,
                 ),
-                node.children.take_in(allocator),
-                Some(ast.alloc_jsx_closing_element(
+                node.children.take_in(&allocator),
+                Some(JSXClosingElement::boxed(
                   SPAN,
-                  ast.jsx_element_name_identifier(SPAN, fargment),
+                  JSXElementName::new_identifier(SPAN, fargment, ast),
+                  ast,
                 )),
-              ))
-            } else {
-              ast.vec1(JSXChild::Fragment(node))
-            }
+                ast,
+              ),
+              ast,
+            )
+          } else {
+            ArenaVec::from_value_in(JSXChild::Fragment(node), ast)
           }
         }
-        Expression::JSXElement(mut node) => {
-          if let Some(key_attribute) = key_attribute
-            && node
-              .opening_element
-              .attributes
-              .iter()
-              .find(|attr| attr.as_attribute().is_some_and(|attr| attr.is_key()))
-              .is_none()
-          {
-            node.opening_element.attributes.insert(0, key_attribute);
-          }
-          ast.vec1(JSXChild::Element(ast.alloc(node.take_in(allocator))))
+      }
+      Expression::JSXElement(mut node) => {
+        if let Some(key_attribute) = key_attribute
+          && node
+            .opening_element
+            .attributes
+            .iter()
+            .find(|attr| attr.as_attribute().is_some_and(|attr| attr.is_key()))
+            .is_none()
+        {
+          node.opening_element.attributes.insert(0, key_attribute);
         }
-        _ => ast.vec(),
-      };
+        ArenaVec::from_value_in(
+          JSXChild::Element(ArenaBox::new_in(node.take_in(&allocator), ast)),
+          ast,
+        )
+      }
+      _ => ArenaVec::new_in(ast),
+    };
 
     let mut is_single_root = false;
     if !is_fragment {
@@ -120,39 +96,22 @@ impl<'a> RootNode {
         }
       }
     }
-    JSXChild::Fragment(oxc_allocator::Box::new_in(
-      JSXFragment::from_in(
-        JSXFragment {
-          node_id: Cell::new(NodeId::DUMMY),
-          span: Span::new(
-            if is_fragment {
-              2
-            } else if is_single_root {
-              3
-            } else {
-              1
-            },
-            0,
-          ),
-          opening_fragment: JSXOpeningFragment::from_in(
-            JSXOpeningFragment {
-              node_id: Cell::new(NodeId::DUMMY),
-              span: SPAN,
-            },
-            allocator,
-          ),
-          children,
-          closing_fragment: JSXClosingFragment::from_in(
-            JSXClosingFragment {
-              node_id: Cell::new(NodeId::DUMMY),
-              span: SPAN,
-            },
-            allocator,
-          ),
-        },
-        allocator,
-      ),
-      allocator,
+    let span = Span::new(
+      if is_fragment {
+        2
+      } else if is_single_root {
+        3
+      } else {
+        1
+      },
+      0,
+    );
+    JSXChild::Fragment(JSXFragment::boxed(
+      span,
+      JSXOpeningFragment::new(SPAN, ast),
+      children,
+      JSXClosingFragment::new(SPAN, ast),
+      ast,
     ))
   }
   pub fn is_root(node: &JSXChild) -> bool {

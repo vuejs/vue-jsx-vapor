@@ -1,12 +1,13 @@
-use oxc_ast::NONE;
-use oxc_ast::ast::Statement;
+use oxc_allocator::ArenaVec;
+use oxc_ast::ast::{Expression, Statement, Str};
+
 use oxc_span::SPAN;
 
 use crate::generate::CodegenContext;
 use crate::ir::index::InsertNodeIRNode;
 
 pub fn gen_insert_node<'a>(oper: InsertNodeIRNode, context: &CodegenContext<'a>) -> Statement<'a> {
-  let ast = &context.ast;
+  let ast = context.ast;
   let InsertNodeIRNode {
     parent,
     elements,
@@ -14,50 +15,57 @@ pub fn gen_insert_node<'a>(oper: InsertNodeIRNode, context: &CodegenContext<'a>)
     ..
   } = oper;
 
-  let mut arguments = ast.vec();
+  let mut arguments = ArenaVec::new_in(ast);
   if elements.len() > 1 {
     arguments.push(
-      ast
-        .expression_array(
-          SPAN,
-          ast.vec_from_iter(elements.into_iter().map(|element| {
-            ast
-              .expression_identifier(SPAN, ast.str(&format!("_n{}", element)))
+      Expression::new_array_expression(
+        SPAN,
+        ArenaVec::from_iter_in(
+          elements.into_iter().map(|element| {
+            Expression::new_identifier(SPAN, Str::from_str_in(&format!("_n{}", element), ast), ast)
               .into()
-          })),
-        )
-        .into(),
+          }),
+          ast,
+        ),
+        ast,
+      )
+      .into(),
     );
   } else {
     arguments.push(
-      ast
-        .expression_identifier(SPAN, ast.str(&format!("_n{}", elements[0])))
-        .into(),
+      Expression::new_identifier(
+        SPAN,
+        Str::from_str_in(&format!("_n{}", elements[0]), ast),
+        ast,
+      )
+      .into(),
     )
   }
 
   arguments.push(
-    ast
-      .expression_identifier(SPAN, ast.str(&format!("_n{parent}")))
-      .into(),
+    Expression::new_identifier(SPAN, Str::from_str_in(&format!("_n{parent}"), ast), ast).into(),
   );
 
   if let Some(anchor) = anchor {
     arguments.push(
-      ast
-        .expression_identifier(SPAN, ast.str(&format!("_n{anchor}")))
-        .into(),
+      Expression::new_identifier(SPAN, Str::from_str_in(&format!("_n{anchor}"), ast), ast).into(),
     );
   }
 
-  ast.statement_expression(
+  Statement::new_expression_statement(
     SPAN,
-    ast.expression_call(
+    Expression::new_call_expression(
       SPAN,
-      ast.expression_identifier(SPAN, ast.str(context.options.helper("_insert"))),
-      NONE,
+      Expression::new_identifier(
+        SPAN,
+        Str::from_str_in(context.options.helper("_insert"), ast),
+        ast,
+      ),
+      None,
       arguments,
       false,
+      ast,
     ),
+    ast,
   )
 }

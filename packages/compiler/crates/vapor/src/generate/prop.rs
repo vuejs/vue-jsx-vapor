@@ -1,21 +1,14 @@
+use oxc_allocator::{ArenaVec, CloneIn, GetAllocator, TakeIn};
+use oxc_ast::ast::{
+  ArrayExpressionElement, BinaryOperator, ConditionalExpression, Expression, ObjectExpression,
+  ObjectPropertyKind, PropertyKey, Statement, Str,
+};
 use std::borrow::Cow;
 
 use common::text::capitalize;
 use common::text::get_text_like_value;
 use napi::bindgen_prelude::Either3;
-use oxc_allocator::CloneIn;
-use oxc_allocator::TakeIn;
-use oxc_ast::NONE;
-use oxc_ast::ast::ArrayExpressionElement;
-use oxc_ast::ast::BinaryOperator;
-use oxc_ast::ast::ConditionalExpression;
-use oxc_ast::ast::Expression;
-use oxc_ast::ast::NumberBase;
-use oxc_ast::ast::ObjectExpression;
-use oxc_ast::ast::ObjectPropertyKind;
-use oxc_ast::ast::PropertyKey;
-use oxc_ast::ast::PropertyKind;
-use oxc_ast::ast::Statement;
+
 use oxc_span::SPAN;
 
 use crate::generate::CodegenContext;
@@ -92,7 +85,7 @@ fn helpers<'a>(name: &str, is_svg: bool) -> HelperConfig<'a> {
 }
 
 pub fn gen_set_prop<'a>(oper: SetPropIRNode<'a>, context: &'a CodegenContext<'a>) -> Statement<'a> {
-  let ast = &context.ast;
+  let ast = context.ast;
   let SetPropIRNode {
     element,
     prop: IRProp {
@@ -106,14 +99,12 @@ pub fn gen_set_prop<'a>(oper: SetPropIRNode<'a>, context: &'a CodegenContext<'a>
     ..
   } = oper;
 
-  let mut arguments = ast.vec();
+  let mut arguments = ArenaVec::new_in(ast);
   arguments.push(
-    ast
-      .expression_identifier(SPAN, ast.str(&format!("_n{}", element)))
-      .into(),
+    Expression::new_identifier(SPAN, Str::from_str_in(&format!("_n{}", element), ast), ast).into(),
   );
   let key_value = if let Expression::StringLiteral(key) = &key {
-    &key.value
+    key.value.as_str().unwrap_or_default()
   } else {
     ""
   };
@@ -130,18 +121,24 @@ pub fn gen_set_prop<'a>(oper: SetPropIRNode<'a>, context: &'a CodegenContext<'a>
   }
   arguments.push(gen_prop_value(values, context).into());
   if resolved_helper.is_svg {
-    arguments.push(ast.expression_boolean_literal(SPAN, true).into());
+    arguments.push(Expression::new_boolean_literal(SPAN, true, ast).into());
   }
 
-  ast.statement_expression(
+  Statement::new_expression_statement(
     SPAN,
-    ast.expression_call(
+    Expression::new_call_expression(
       SPAN,
-      ast.expression_identifier(SPAN, ast.str(context.options.helper(resolved_helper.name))),
-      NONE,
+      Expression::new_identifier(
+        SPAN,
+        Str::from_str_in(context.options.helper(resolved_helper.name), ast),
+        ast,
+      ),
+      None,
       arguments,
       false,
+      ast,
     ),
+    ast,
   )
 }
 
@@ -164,76 +161,78 @@ fn gen_set_class_name<'a>(
   let ast = context.ast;
   let (prefix, suffix, entries) = resolve_class_name(values, context)?;
 
-  let mut class_fragments: oxc_allocator::Vec<ArrayExpressionElement> = ast.vec();
+  let mut class_fragments: oxc_allocator::Vec<ArrayExpressionElement> = ArenaVec::new_in(ast);
   let entries_len = entries.len();
   for entry in entries.iter() {
     class_fragments.push(
-      ast
-        .expression_string_literal(
-          SPAN,
-          if prefix.is_empty() && entries_len == 1 {
-            ast.str(entry.class_name.as_ref())
-          } else {
-            ast.str(format!(" {}", entry.class_name).as_ref())
-          },
-          None,
-        )
-        .into(),
+      Expression::new_string_literal(
+        SPAN,
+        if prefix.is_empty() && entries_len == 1 {
+          Str::from_str_in(entry.class_name.as_ref(), ast)
+        } else {
+          Str::from_str_in(format!(" {}", entry.class_name).as_ref(), ast)
+        },
+        None,
+        ast,
+      )
+      .into(),
     );
   }
 
   let fragments = if entries_len == 1 {
     class_fragments.remove(0).into_expression()
   } else {
-    ast.expression_array(SPAN, class_fragments)
+    Expression::new_array_expression(SPAN, class_fragments, ast)
   };
 
   let flags = gen_class_flags(entries, context);
 
-  Some(
-    ast.statement_expression(
+  Some(Statement::new_expression_statement(
+    SPAN,
+    Expression::new_call_expression(
       SPAN,
-      ast.expression_call(
+      Expression::new_identifier(
         SPAN,
-        ast.expression_identifier(SPAN, ast.str(context.options.helper("_setClassName"))),
-        NONE,
-        ast.vec_from_iter(
-          [
-            Some(
-              ast
-                .expression_identifier(SPAN, ast.str(&format!("_n{}", element)))
-                .into(),
-            ),
-            Some(flags.into()),
-            Some(fragments.into()),
-            if !prefix.is_empty() {
-              Some(
-                ast
-                  .expression_string_literal(SPAN, ast.str(&prefix), None)
-                  .into(),
-              )
-            } else if !suffix.is_empty() {
-              Some(ast.expression_string_literal(SPAN, "", None).into())
-            } else {
-              None
-            },
-            if !suffix.is_empty() {
-              Some(
-                ast
-                  .expression_string_literal(SPAN, ast.str(&suffix), None)
-                  .into(),
-              )
-            } else {
-              None
-            },
-          ]
-          .into_iter()
-          .flatten(),
-        ),
-        false,
+        Str::from_str_in(context.options.helper("_setClassName"), ast),
+        ast,
       ),
+      None,
+      ArenaVec::from_iter_in(
+        [
+          Some(
+            Expression::new_identifier(SPAN, Str::from_str_in(&format!("_n{}", element), ast), ast)
+              .into(),
+          ),
+          Some(flags.into()),
+          Some(fragments.into()),
+          if !prefix.is_empty() {
+            Some(
+              Expression::new_string_literal(SPAN, Str::from_str_in(&prefix, ast), None, ast)
+                .into(),
+            )
+          } else if !suffix.is_empty() {
+            Some(Expression::new_string_literal(SPAN, "", None, ast).into())
+          } else {
+            None
+          },
+          if !suffix.is_empty() {
+            Some(
+              Expression::new_string_literal(SPAN, Str::from_str_in(&suffix, ast), None, ast)
+                .into(),
+            )
+          } else {
+            None
+          },
+        ]
+        .into_iter()
+        .flatten(),
+        ast,
+      ),
+      false,
+      ast,
     ),
-  )
+    ast,
+  ))
 }
 
 fn resolve_class_name<'a>(
@@ -294,13 +293,13 @@ fn resolve_object_class_name<'a>(
 ) -> bool {
   for prop in value.properties.iter_mut() {
     if let ObjectPropertyKind::ObjectProperty(prop) = prop {
-      if prop.computed {
+      if prop.key.is_computed() {
         return false;
       }
 
       let Some(raw_class_name) = (match &prop.key {
         PropertyKey::StaticIdentifier(key) => Some(key.name.as_str()),
-        PropertyKey::StringLiteral(key) => Some(key.value.as_str()),
+        PropertyKey::StaticStringLiteral(key) => Some(key.value.as_str().unwrap_or_default()),
         _ => None,
       }) else {
         return false;
@@ -317,7 +316,7 @@ fn resolve_object_class_name<'a>(
         value = Some(prop_value.value);
         None
       } else {
-        Some(prop.value.clone_in(context.ast.allocator))
+        Some(prop.value.clone_in(context.ast.allocator()))
       };
       entries.push(ClassNameEntry {
         class_name,
@@ -351,7 +350,7 @@ fn resolve_condition_class_name<'a>(
   {
     entries.push(ClassNameEntry {
       class_name: consequent,
-      condition: Some(value.test.take_in(context.ast.allocator)),
+      condition: Some(value.test.take_in(&context.ast.allocator())),
       negate: false,
       value: None,
     });
@@ -361,7 +360,7 @@ fn resolve_condition_class_name<'a>(
   {
     entries.push(ClassNameEntry {
       class_name: alternate,
-      condition: Some(value.test.take_in(context.ast.allocator)),
+      condition: Some(value.test.take_in(&context.ast.allocator())),
       negate: true,
       value: None,
     });
@@ -386,35 +385,37 @@ fn gen_class_flags<'a>(
   context: &'a CodegenContext<'a>,
 ) -> Expression<'a> {
   let ast = context.ast;
-  let mut values = ast.vec();
+  let mut values = ArenaVec::new_in(ast);
 
   for (index, entry) in entries.into_iter().enumerate() {
     let bit = 1 << index;
     if let Some(value) = entry.value {
       values.push(if value {
-        ast.expression_numeric_literal(SPAN, bit as f64, None, NumberBase::Decimal)
+        Expression::new_numeric_literal(SPAN, bit as f64, None, ast)
       } else {
-        ast.number_0()
+        Expression::new_number_0(SPAN, ast)
       });
       continue;
     }
 
-    values.push(ast.expression_parenthesized(
+    values.push(Expression::new_parenthesized_expression(
       SPAN,
-      ast.expression_conditional(
+      Expression::new_conditional_expression(
         SPAN,
         gen_expression(entry.condition.unwrap(), context, None, false),
         if entry.negate {
-          ast.number_0()
+          Expression::new_number_0(SPAN, ast)
         } else {
-          ast.expression_numeric_literal(SPAN, bit as f64, None, NumberBase::Decimal)
+          Expression::new_numeric_literal(SPAN, bit as f64, None, ast)
         },
         if entry.negate {
-          ast.expression_numeric_literal(SPAN, bit as f64, None, NumberBase::Decimal)
+          Expression::new_numeric_literal(SPAN, bit as f64, None, ast)
         } else {
-          ast.number_0()
+          Expression::new_number_0(SPAN, ast)
         },
+        ast,
       ),
+      ast,
     ));
   }
 
@@ -422,13 +423,14 @@ fn gen_class_flags<'a>(
   if values.len() > 1 {
     let mut result = values.remove(0);
     for value in values {
-      result = ast.expression_binary(SPAN, result, BinaryOperator::BitwiseOR, value);
+      result =
+        Expression::new_binary_expression(SPAN, result, BinaryOperator::BitwiseOR, value, ast);
     }
     result
   } else if values_len == 1 {
     values.remove(0)
   } else {
-    ast.number_0()
+    Expression::new_number_0(SPAN, ast)
   }
 }
 
@@ -599,7 +601,7 @@ pub fn gen_dynamic_props<'a>(
   oper: SetDynamicPropsIRNode<'a>,
   context: &'a CodegenContext<'a>,
 ) -> Statement<'a> {
-  let ast = &context.ast;
+  let ast = context.ast;
   let dynamic_prop_names = get_dynamic_prop_names(&oper);
   let is_svg = oper.is_svg;
   let values = oper.props.into_iter().map(|props| {
@@ -613,18 +615,25 @@ pub fn gen_dynamic_props<'a>(
           // a `v-on` object merged into the other props: the runtime reads the
           // `on*` keys of the merged object, so the raw keys are mapped first
           // like vdom's toHandlers
-          ast
-            .expression_call(
+          Expression::new_call_expression(
+            SPAN,
+            Expression::new_identifier(
               SPAN,
-              ast.expression_identifier(SPAN, ast.str(context.options.helper("_toHandlers"))),
-              NONE,
-              ast.vec_from_array([
+              Str::from_str_in(context.options.helper("_toHandlers"), ast),
+              ast,
+            ),
+            None,
+            ArenaVec::from_array_in(
+              [
                 value.into(),
-                ast.expression_boolean_literal(SPAN, true).into(),
-              ]),
-              false,
-            )
-            .into()
+                Expression::new_boolean_literal(SPAN, true, ast).into(),
+              ],
+              ast,
+            ),
+            false,
+            ast,
+          )
+          .into()
         } else {
           value.into()
         }
@@ -632,42 +641,53 @@ pub fn gen_dynamic_props<'a>(
     }
   });
 
-  let mut arguments = ast.vec();
+  let mut arguments = ArenaVec::new_in(ast);
   arguments.push(
-    ast
-      .expression_identifier(SPAN, ast.str(&format!("_n{}", oper.element)))
-      .into(),
+    Expression::new_identifier(
+      SPAN,
+      Str::from_str_in(&format!("_n{}", oper.element), ast),
+      ast,
+    )
+    .into(),
   );
-  arguments.push(ast.expression_array(SPAN, ast.vec_from_iter(values)).into());
+  arguments
+    .push(Expression::new_array_expression(SPAN, ArenaVec::from_iter_in(values, ast), ast).into());
   // keep the flag in its own position
   if let Some(names) = &dynamic_prop_names {
     arguments.push(
-      ast
-        .expression_array(
-          SPAN,
-          ast.vec_from_iter(names.iter().map(|name| {
-            ast
-              .expression_string_literal(SPAN, ast.str(name), None)
-              .into()
-          })),
-        )
-        .into(),
+      Expression::new_array_expression(
+        SPAN,
+        ArenaVec::from_iter_in(
+          names.iter().map(|name| {
+            Expression::new_string_literal(SPAN, Str::from_str_in(name, ast), None, ast).into()
+          }),
+          ast,
+        ),
+        ast,
+      )
+      .into(),
     );
   } else if is_svg {
-    arguments.push(ast.expression_null_literal(SPAN).into());
+    arguments.push(Expression::new_null_literal(SPAN, ast).into());
   }
   if is_svg {
-    arguments.push(ast.expression_boolean_literal(SPAN, true).into());
+    arguments.push(Expression::new_boolean_literal(SPAN, true, ast).into());
   }
-  ast.statement_expression(
+  Statement::new_expression_statement(
     SPAN,
-    ast.expression_call(
+    Expression::new_call_expression(
       SPAN,
-      ast.expression_identifier(SPAN, ast.str(context.options.helper("_setDynamicProps"))),
-      NONE,
+      Expression::new_identifier(
+        SPAN,
+        Str::from_str_in(context.options.helper("_setDynamicProps"), ast),
+        ast,
+      ),
+      None,
       arguments,
       false,
+      ast,
     ),
+    ast,
   )
 }
 
@@ -697,7 +717,7 @@ fn get_dynamic_prop_names<'a>(oper: &SetDynamicPropsIRNode<'a>) -> Option<Vec<St
         continue;
       }
       names.push(get_static_prop_key_name(
-        &key.value,
+        key.value.as_str().unwrap_or_default(),
         prop.modifier,
         prop.handler,
         &get_handler_modifier_postfix(
@@ -755,7 +775,7 @@ pub fn gen_literal_object_props<'a>(
 
     if handler && let Expression::StringLiteral(key) = key {
       let key_name = get_static_prop_key_name(
-        &key.value,
+        key.value.as_str().unwrap_or_default(),
         modifier,
         handler,
         &get_handler_modifier_postfix(&options),
@@ -784,9 +804,8 @@ pub fn gen_literal_object_props<'a>(
       continue;
     }
 
-    entries.push(Some(ast.object_property_kind_object_property(
+    entries.push(Some(ObjectPropertyKind::new_object_property(
       SPAN,
-      PropertyKind::Init,
       gen_prop_key(
         key,
         runtime_camelize,
@@ -798,32 +817,30 @@ pub fn gen_literal_object_props<'a>(
       ),
       value,
       false,
-      false,
-      false,
+      ast,
     )));
   }
 
   for (_, (key_frag, mut handlers, index)) in groups {
     let value = if handlers.len() > 1 {
-      ast.expression_array(
+      Expression::new_array_expression(
         SPAN,
-        ast.vec_from_iter(handlers.into_iter().map(|handler| handler.into())),
+        ArenaVec::from_iter_in(handlers.into_iter().map(|handler| handler.into()), ast),
+        ast,
       )
     } else {
       handlers.remove(0)
     };
-    entries[index] = Some(ast.object_property_kind_object_property(
-      SPAN,
-      PropertyKind::Init,
-      key_frag,
-      value,
-      false,
-      false,
-      false,
+    entries[index] = Some(ObjectPropertyKind::new_object_property(
+      SPAN, key_frag, value, false, ast,
     ));
   }
 
-  ast.expression_object(SPAN, ast.vec_from_iter(entries.into_iter().flatten()))
+  Expression::new_object_expression(
+    SPAN,
+    ArenaVec::from_iter_in(entries.into_iter().flatten(), ast),
+    ast,
+  )
 }
 
 pub fn gen_prop_key<'a>(
@@ -835,14 +852,14 @@ pub fn gen_prop_key<'a>(
   preserve_case: bool,
   context: &'a CodegenContext<'a>,
 ) -> PropertyKey<'a> {
-  let ast = &context.ast;
+  let ast = context.ast;
 
   let handler_modifier_postfix = get_handler_modifier_postfix(&options);
   // static arg was transformed by v-bind transformer
   if let Expression::StringLiteral(node) = node {
     // only quote keys if necessary
     let key_name = get_static_prop_key_name(
-      &node.value,
+      node.value.as_str().unwrap_or_default(),
       modifier,
       handler,
       &handler_modifier_postfix,
@@ -853,49 +870,66 @@ pub fn gen_prop_key<'a>(
     } else {
       &format!("\"{}\"", key_name)
     };
-    return ast.property_key_static_identifier(node.span, ast.str(key_name));
+    return PropertyKey::new_static_identifier(node.span, Str::from_str_in(key_name, ast), ast);
   }
 
   let mut key = gen_expression(node, context, None, false);
   if runtime_camelize {
-    key = ast.expression_call(
+    key = Expression::new_call_expression(
       SPAN,
-      ast.expression_identifier(SPAN, ast.str(context.options.helper("_camelize"))),
-      NONE,
-      ast.vec1(key.into()),
+      Expression::new_identifier(
+        SPAN,
+        Str::from_str_in(context.options.helper("_camelize"), ast),
+        ast,
+      ),
+      None,
+      ArenaVec::from_value_in(key.into(), ast),
       false,
+      ast,
     )
   }
   if handler {
-    key = ast.expression_call(
+    key = Expression::new_call_expression(
       SPAN,
-      ast.expression_identifier(SPAN, ast.str(context.options.helper("_toHandlerKey"))),
-      NONE,
-      ast.vec1(key.into()),
+      Expression::new_identifier(
+        SPAN,
+        Str::from_str_in(context.options.helper("_toHandlerKey"), ast),
+        ast,
+      ),
+      None,
+      ArenaVec::from_value_in(key.into(), ast),
       false,
+      ast,
     )
   }
 
   if let Some(modifier) = modifier {
-    let left = ast.expression_binary(
+    let left = Expression::new_binary_expression(
       SPAN,
-      ast.expression_string_literal(SPAN, ast.str(&format!("\"{}\" + ", modifier)), None),
+      Expression::new_string_literal(
+        SPAN,
+        Str::from_str_in(&format!("\"{}\" + ", modifier), ast),
+        None,
+        ast,
+      ),
       BinaryOperator::Addition,
       key,
+      ast,
     );
     if !handler_modifier_postfix.is_empty() {
-      ast
-        .expression_binary(
+      Expression::new_binary_expression(
+        SPAN,
+        left,
+        BinaryOperator::Addition,
+        Expression::new_string_literal(
           SPAN,
-          left,
-          BinaryOperator::Addition,
-          ast.expression_string_literal(
-            SPAN,
-            ast.str(&format!("\"{}\" + ", handler_modifier_postfix)),
-            None,
-          ),
-        )
-        .into()
+          Str::from_str_in(&format!("\"{}\" + ", handler_modifier_postfix), ast),
+          None,
+          ast,
+        ),
+        ast,
+      )
+      .into()
     } else {
       left.into()
     }
@@ -908,16 +942,18 @@ pub fn gen_prop_value<'a>(
   mut values: Vec<Expression<'a>>,
   context: &'a CodegenContext<'a>,
 ) -> Expression<'a> {
-  let ast = &context.ast;
+  let ast = context.ast;
   if values.len() == 1 {
     return gen_expression(values.remove(0), context, None, false);
   }
-  ast.expression_array(
+  Expression::new_array_expression(
     SPAN,
-    ast.vec_from_iter(
+    ArenaVec::from_iter_in(
       values
         .into_iter()
         .map(|value| gen_expression(value, context, None, false).into()),
+      ast,
     ),
+    ast,
   )
 }

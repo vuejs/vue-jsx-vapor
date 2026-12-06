@@ -1,10 +1,9 @@
+use oxc_allocator::{Allocator, ArenaVec, CloneIn, FromIn, GetAllocator, TakeIn};
+use oxc_ast::ast::{Expression, FormalParameterKind, FormalParameters, JSXAttributeValue, Str};
+
 use std::borrow::Cow;
 
-use oxc_allocator::{Allocator, CloneIn, FromIn, TakeIn};
-use oxc_ast::{
-  AstBuilder, NONE,
-  ast::{Expression, FormalParameterKind, JSXAttributeValue, Str},
-};
+use oxc_ast::builder::AstBuilder;
 use oxc_parser::Parser;
 use oxc_span::{GetSpan, SPAN, SourceType, Span};
 use phf::phf_set;
@@ -108,42 +107,36 @@ pub fn jsx_attribute_value_to_expression<'a>(
 ) -> Option<Expression<'a>> {
   match value {
     JSXAttributeValue::Element(value) => {
-      Some(Expression::JSXElement(value.clone_in(ast.allocator)))
+      Some(Expression::JSXElement(value.clone_in(ast.allocator())))
     }
     JSXAttributeValue::Fragment(value) => {
-      Some(Expression::JSXFragment(value.clone_in(ast.allocator)))
+      Some(Expression::JSXFragment(value.clone_in(ast.allocator())))
     }
-    JSXAttributeValue::StringLiteral(node) => Some(ast.expression_string_literal(
+    JSXAttributeValue::StringLiteral(node) => Some(Expression::new_string_literal(
       node.span,
-      ast.str_from_cow(&decode_attr_value(node.value.as_str())),
+      Str::from_cow_in(
+        &decode_attr_value(node.value.as_str().unwrap_or_default()),
+        ast,
+      ),
       None,
+      ast,
     )),
     JSXAttributeValue::ExpressionContainer(value) => value
       .expression
       .as_expression_mut()
-      .map(|exp| exp.take_in(ast.allocator)),
+      .map(|exp| exp.take_in(&ast.allocator())),
   }
 }
 
 /// Wrap an expression in a zero-arg arrow function so it is evaluated lazily
 /// by the runtime instead of eagerly when the surrounding code runs.
 pub fn gen_getter<'a>(expression: Expression<'a>, ast: &AstBuilder<'a>) -> Expression<'a> {
-  ast.expression_arrow_function(
+  let params = FormalParameters::boxed(
     SPAN,
-    true,
-    false,
-    NONE,
-    ast.formal_parameters(
-      SPAN,
-      FormalParameterKind::ArrowFormalParameters,
-      ast.vec(),
-      NONE,
-    ),
-    NONE,
-    ast.function_body(
-      SPAN,
-      ast.vec(),
-      ast.vec1(ast.statement_expression(SPAN, expression)),
-    ),
-  )
+    FormalParameterKind::ArrowFormalParameters,
+    ArenaVec::new_in(ast),
+    None,
+    ast,
+  );
+  Expression::new_arrow_function_expression(SPAN, false, None, params, None, expression.into(), ast)
 }

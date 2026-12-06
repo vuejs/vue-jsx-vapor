@@ -146,7 +146,7 @@ pub fn to_valid_asset_id(name: &str, _type: &str) -> String {
 pub fn get_text_like_value<'a>(node: &Expression<'a>) -> Option<Cow<'a, str>> {
   let node = node.without_parentheses().get_inner_expression();
   if let Expression::StringLiteral(node) = node {
-    return Some(Cow::Borrowed(node.value.as_str()));
+    return Some(Cow::Borrowed(node.value.as_str()?));
   } else if node.is_number_literal() {
     if let Expression::NumericLiteral(node) = node {
       return Some(Cow::Owned(node.value.to_string()));
@@ -156,7 +156,12 @@ pub fn get_text_like_value<'a>(node: &Expression<'a>) -> Option<Cow<'a, str>> {
   } else if let Expression::TemplateLiteral(node) = node {
     let mut result = String::new();
     for i in 0..node.quasis.len() {
-      result += node.quasis[i].value.cooked.unwrap().as_ref();
+      result += node.quasis[i]
+        .value
+        .cooked
+        .unwrap()
+        .as_str()
+        .unwrap_or_default();
       if let Some(expression) = node.expressions.get(i) {
         let expression_value = get_text_like_value(expression)?;
         result += &expression_value;

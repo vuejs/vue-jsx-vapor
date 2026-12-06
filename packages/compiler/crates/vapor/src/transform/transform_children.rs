@@ -141,7 +141,7 @@ pub unsafe fn transform_children<'a>(
       continue;
     } else if let JSXChild::Fragment(child) = child {
       children_len += child.children.len();
-      unsafe { &mut *children_ptr }.splice(i..i + 1, child.children.take_in(context.allocator));
+      unsafe { &mut *children_ptr }.splice(i..i + 1, child.children.take_in(&context.allocator));
       continue;
     }
     let mut tag = "";
@@ -173,7 +173,7 @@ pub unsafe fn transform_children<'a>(
             parent_ns.is_html_annotation_xml,
           );
         }
-        child.take_in(context.allocator)
+        child.take_in(&context.allocator)
       },
       i as i32,
       if !parent_tag_name.is_empty() {

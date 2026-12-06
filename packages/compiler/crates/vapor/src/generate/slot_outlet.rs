@@ -1,7 +1,11 @@
 use common::expression::gen_getter;
 use napi::bindgen_prelude::Either3;
-use oxc_ast::NONE;
-use oxc_ast::ast::{Argument, Expression, PropertyKind, Statement, VariableDeclarationKind};
+use oxc_allocator::ArenaVec;
+use oxc_ast::ast::{
+  Argument, BindingPattern, Expression, ObjectPropertyKind, PropertyKey, Statement, Str,
+  VariableDeclaration, VariableDeclarationKind, VariableDeclarator,
+};
+
 use oxc_span::SPAN;
 
 use crate::generate::CodegenContext;
@@ -17,7 +21,7 @@ pub fn gen_slot_outlet<'a>(
   context: &'a CodegenContext<'a>,
   context_block: &'a mut BlockIRNode<'a>,
 ) -> Statement<'a> {
-  let ast = &context.ast;
+  let ast = context.ast;
   let SlotOutletIRNode {
     id,
     name,
@@ -27,81 +31,80 @@ pub fn gen_slot_outlet<'a>(
     ..
   } = oper;
 
-  Statement::VariableDeclaration(
-    ast.alloc_variable_declaration(
-      SPAN,
-      VariableDeclarationKind::Const,
-      ast.vec1(
-        ast.variable_declarator(
+  Statement::VariableDeclaration(VariableDeclaration::boxed(
+    SPAN,
+    VariableDeclarationKind::Const,
+    ArenaVec::from_value_in(
+      VariableDeclarator::new(
+        SPAN,
+        BindingPattern::new_binding_identifier(
           SPAN,
-          VariableDeclarationKind::Const,
-          ast.binding_pattern_binding_identifier(SPAN, ast.str(&format!("_n{}", id))),
-          NONE,
-          Some(
-            ast.expression_call(
-              SPAN,
-              ast.expression_identifier(SPAN, ast.str(context.options.helper("_createSlot"))),
-              NONE,
-              ast.vec_from_iter(
-                [
-                  if matches!(&name, Expression::StringLiteral(name) if name.value == "default")
-                    && props.is_empty()
-                    && fallback.is_none()
-                    && flags == 0
-                  {
-                    None
-                  } else if let Expression::StringLiteral(name) = name {
-                    Some(ast.expression_string_literal(SPAN, name.value, None).into())
-                  } else {
-                    Some(gen_getter(gen_expression(name, context, None, false), ast).into())
-                  },
-                  if !props.is_empty()
-                    && let Some(props) = gen_slot_props(props, context)
-                  {
-                    Some(props.into())
-                  } else if fallback.is_some() || flags > 0 {
-                    Some(ast.expression_null_literal(SPAN).into())
-                  } else {
-                    None
-                  },
-                  if let Some(mut fallback) = fallback {
-                    if *context.in_slot_block.borrow() {
-                      // Forwarded fallback validity affects the owning slot's exposed branch;
-                      mark_slot_root_operations(&mut fallback, context);
-                    }
-                    Some(gen_block(fallback, context, context_block, ast.vec()).into())
-                  } else if flags > 0 {
-                    Some(ast.expression_null_literal(SPAN).into())
-                  } else {
-                    None
-                  },
-                  if flags > 0 {
-                    Some(
-                      ast
-                        .expression_numeric_literal(
-                          SPAN,
-                          flags as f64,
-                          None,
-                          oxc_ast::ast::NumberBase::Decimal,
-                        )
-                        .into(),
-                    )
-                  } else {
-                    None
-                  },
-                ]
-                .into_iter()
-                .flatten(),
-              ),
-              false,
-            ),
+          Str::from_str_in(&format!("_n{}", id), ast),
+          ast,
+        ),
+        None,
+        Some(Expression::new_call_expression(
+          SPAN,
+          Expression::new_identifier(
+            SPAN,
+            Str::from_str_in(context.options.helper("_createSlot"), ast),
+            ast,
+          ),
+          None,
+          ArenaVec::from_iter_in(
+            [
+              if matches!(&name, Expression::StringLiteral(name) if name.value == "default")
+                && props.is_empty()
+                && fallback.is_none()
+                && flags == 0
+              {
+                None
+              } else if let Expression::StringLiteral(name) = name {
+                Some(Expression::new_string_literal(SPAN, name.value, None, ast).into())
+              } else {
+                Some(gen_getter(gen_expression(name, context, None, false), ast).into())
+              },
+              if !props.is_empty()
+                && let Some(props) = gen_slot_props(props, context)
+              {
+                Some(props.into())
+              } else if fallback.is_some() || flags > 0 {
+                Some(Expression::new_null_literal(SPAN, ast).into())
+              } else {
+                None
+              },
+              if let Some(mut fallback) = fallback {
+                if *context.in_slot_block.borrow() {
+                  // Forwarded fallback validity affects the owning slot's exposed branch;
+                  mark_slot_root_operations(&mut fallback, context);
+                }
+                Some(gen_block(fallback, context, context_block, ArenaVec::new_in(ast)).into())
+              } else if flags > 0 {
+                Some(Expression::new_null_literal(SPAN, ast).into())
+              } else {
+                None
+              },
+              if flags > 0 {
+                Some(Expression::new_numeric_literal(SPAN, flags as f64, None, ast).into())
+              } else {
+                None
+              },
+            ]
+            .into_iter()
+            .flatten(),
+            ast,
           ),
           false,
-        ),
+          ast,
+        )),
+        false,
+        ast,
       ),
-      false,
+      ast,
     ),
-  )
+    false,
+    ast,
+  ))
 }
 
 fn gen_slot_props<'a>(
@@ -122,14 +125,19 @@ fn gen_slot_props<'a>(
     return gen_raw_props(props, context);
   }
 
-  let ast = &context.ast;
+  let ast = context.ast;
   let call = |name: &'a str, args: Vec<Argument<'a>>| {
-    ast.expression_call(
+    Expression::new_call_expression(
       SPAN,
-      ast.expression_identifier(SPAN, ast.str(context.options.helper(name))),
-      NONE,
-      ast.vec_from_iter(args),
+      Expression::new_identifier(
+        SPAN,
+        Str::from_str_in(context.options.helper(name), ast),
+        ast,
+      ),
+      None,
+      ArenaVec::from_iter_in(args, ast),
       false,
+      ast,
     )
   };
   let handler_only =
@@ -161,15 +169,17 @@ fn gen_slot_props<'a>(
     )
   };
 
-  let mut properties = ast.vec();
-  properties.push(ast.object_property_kind_object_property(
+  let mut properties = ArenaVec::new_in(ast);
+  properties.push(ObjectPropertyKind::new_object_property(
     SPAN,
-    PropertyKind::Init,
-    ast.property_key_static_identifier(SPAN, ast.str("$")),
-    ast.expression_array(SPAN, ast.vec1(gen_getter(value, ast).into())),
+    PropertyKey::new_static_identifier(SPAN, Str::new_const("$"), ast),
+    Expression::new_array_expression(
+      SPAN,
+      ArenaVec::from_value_in(gen_getter(value, ast).into(), ast),
+      ast,
+    ),
     false,
-    false,
-    false,
+    ast,
   ));
-  Some(ast.expression_object(SPAN, properties))
+  Some(Expression::new_object_expression(SPAN, properties, ast))
 }
