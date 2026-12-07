@@ -141,5 +141,5 @@ The skill is linked from `node_modules`, so it updates when you upgrade
 Or install it without the dependency:
 
 ```bash
-npx skills add vuejs/vue-jsx-vapor
+npx skills add vuejs/vue-jsx
 ```

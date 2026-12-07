@@ -8,12 +8,12 @@ import type { RunOptions } from './types.ts'
 const cli = cac()
 
 cli
-  .command('[...suites]', 'run selected suites against vue-jsx-vapor')
-  .option('--branch <branch>', 'vue-jsx-vapor branch to use', {
+  .command('[...suites]', 'run selected suites against vue-jsx')
+  .option('--branch <branch>', 'vue-jsx branch to use', {
     default: 'main',
   })
-  .option('--tag <tag>', 'vue-jsx-vapor tag to use')
-  .option('--commit <commit>', 'vue-jsx-vapor commit sha to use')
+  .option('--tag <tag>', 'vue-jsx tag to use')
+  .option('--commit <commit>', 'vue-jsx commit sha to use')
   .action(async (suites: string[], options: RunOptions) => {
     fs.mkdirSync(workspace, { recursive: true })
 

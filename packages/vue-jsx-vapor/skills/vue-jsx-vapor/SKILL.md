@@ -49,13 +49,13 @@ const List = () => (
 
 ## Differences from `vue-jsx`
 
-|                   | `vue-jsx-vapor`                     | `vue-jsx`                           |
-| ----------------- | ----------------------------------- | ----------------------------------- |
-| Default output    | Vapor                               | Virtual DOM                         |
-| Plugin entry      | `vue-jsx-vapor/vite`                | `vue-jsx/vite`                      |
-| `jsxImportSource` | `vue-jsx-vapor`                     | `vue-jsx`                           |
-| Mixed trees       | `interop: true`                     | `vaporInteropPlugin` from `vue`     |
-| Vapor `h`         | `import { H } from 'vue-jsx-vapor'` | `import { h } from 'vue-jsx/vapor'` |
+|                   | `vue-jsx-vapor`                          | `vue-jsx`                           |
+| ----------------- | ---------------------------------------- | ----------------------------------- |
+| Default output    | Vapor                                    | Virtual DOM                         |
+| Plugin entry      | `vue-jsx-vapor/vite`                     | `vue-jsx/vite`                      |
+| `jsxImportSource` | `vue-jsx-vapor`                          | `vue-jsx`                           |
+| Mixed trees       | `interop: true`                          | `vaporInteropPlugin` from `vue`     |
+| Vapor `h`         | `import { vaporH } from 'vue-jsx-vapor'` | `import { h } from 'vue-jsx/vapor'` |
 
 ## Migrating to `vue-jsx`
 
@@ -63,7 +63,7 @@ const List = () => (
 2. Set `jsxImportSource: "vue-jsx"`.
 3. Add `vapor: true` to keep compiling the whole app as Vapor.
 4. `interop: true` becomes `vaporInteropPlugin` from `vue`.
-5. `H` becomes `h` from `vue-jsx/vapor`.
+5. `vaporH` becomes `h` from `vue-jsx/vapor`.
 
 ## Pitfalls
 

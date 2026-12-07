@@ -9,14 +9,14 @@
     "volar",
     "vue-jsx"
   ],
-  "homepage": "https://github.com/vuejs/vue-jsx-vapor#readme",
+  "homepage": "https://github.com/vuejs/vue-jsx#readme",
   "bugs": {
-    "url": "https://github.com/vuejs/vue-jsx-vapor/issues"
+    "url": "https://github.com/vuejs/vue-jsx/issues"
   },
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/vuejs/vue-jsx-vapor.git"
+    "url": "git+https://github.com/vuejs/vue-jsx.git"
   },
   "files": [
     "dist"

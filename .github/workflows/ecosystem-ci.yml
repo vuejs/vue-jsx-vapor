@@ -46,7 +46,7 @@ jobs:
       - name: Install root deps
         run: pnpm install
 
-      - name: Build vue-jsx-vapor
+      - name: Build vue-jsx
         run: pnpm run build
 
       - name: Run ${{ matrix.suite }} suite

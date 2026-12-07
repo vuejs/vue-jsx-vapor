@@ -115,7 +115,7 @@ onMounted(async () => {
     <canvas ref="canvasRef" />
     <p style="text-align: center; font-size: 0.9em; opacity: 0.6; margin-top: 10px">
       * Benchmarks run on M1 Pro, Node.js v23 (
-      <a href="https://github.com/vuejs/vue-jsx-vapor/blob/main/benchmark/bench.js" target="_blank">
+      <a href="https://github.com/vuejs/vue-jsx/blob/main/benchmark/bench.js" target="_blank">
         Benchmark code
       </a>
       ) <br />

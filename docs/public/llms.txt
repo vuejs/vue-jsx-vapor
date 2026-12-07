@@ -38,6 +38,6 @@ Vapor output requires Vue 3.6 or later.
 ## Optional
 
 - [Playground](https://repl.vuejsx.dev)
-- [GitHub](https://github.com/vuejs/vue-jsx-vapor)
+- [GitHub](https://github.com/vuejs/vue-jsx)
 - [npm: vue-jsx](https://www.npmjs.com/package/vue-jsx)
 - Agent skill: `vue-jsx` ships a `SKILL.md` in its npm package; run `npx skills sync` in a project that depends on it
