@@ -99,12 +99,12 @@ function requireNative() {
         const bindingPackageVersion =
           require('@vue-jsx/compiler-android-arm64/package.json').version
         if (
-          bindingPackageVersion !== '3.3.0-rc.7' &&
+          bindingPackageVersion !== '3.3.0-rc.8' &&
           process.env.NAPI_RS_ENFORCE_VERSION_CHECK &&
           process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0'
         ) {
           throw new Error(
-            `Native binding package version mismatch, expected 3.3.0-rc.7 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
+            `Native binding package version mismatch, expected 3.3.0-rc.8 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
           )
         }
         return binding
@@ -122,12 +122,12 @@ function requireNative() {
         const bindingPackageVersion =
           require('@vue-jsx/compiler-android-arm-eabi/package.json').version
         if (
-          bindingPackageVersion !== '3.3.0-rc.7' &&
+          bindingPackageVersion !== '3.3.0-rc.8' &&
           process.env.NAPI_RS_ENFORCE_VERSION_CHECK &&
           process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0'
         ) {
           throw new Error(
-            `Native binding package version mismatch, expected 3.3.0-rc.7 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
+            `Native binding package version mismatch, expected 3.3.0-rc.8 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
           )
         }
         return binding
@@ -157,12 +157,12 @@ function requireNative() {
           const bindingPackageVersion =
             require('@vue-jsx/compiler-win32-x64-gnu/package.json').version
           if (
-            bindingPackageVersion !== '3.3.0-rc.7' &&
+            bindingPackageVersion !== '3.3.0-rc.8' &&
             process.env.NAPI_RS_ENFORCE_VERSION_CHECK &&
             process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0'
           ) {
             throw new Error(
-              `Native binding package version mismatch, expected 3.3.0-rc.7 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
+              `Native binding package version mismatch, expected 3.3.0-rc.8 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
             )
           }
           return binding
@@ -180,12 +180,12 @@ function requireNative() {
           const bindingPackageVersion =
             require('@vue-jsx/compiler-win32-x64-msvc/package.json').version
           if (
-            bindingPackageVersion !== '3.3.0-rc.7' &&
+            bindingPackageVersion !== '3.3.0-rc.8' &&
             process.env.NAPI_RS_ENFORCE_VERSION_CHECK &&
             process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0'
           ) {
             throw new Error(
-              `Native binding package version mismatch, expected 3.3.0-rc.7 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
+              `Native binding package version mismatch, expected 3.3.0-rc.8 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
             )
           }
           return binding
@@ -204,12 +204,12 @@ function requireNative() {
         const bindingPackageVersion =
           require('@vue-jsx/compiler-win32-ia32-msvc/package.json').version
         if (
-          bindingPackageVersion !== '3.3.0-rc.7' &&
+          bindingPackageVersion !== '3.3.0-rc.8' &&
           process.env.NAPI_RS_ENFORCE_VERSION_CHECK &&
           process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0'
         ) {
           throw new Error(
-            `Native binding package version mismatch, expected 3.3.0-rc.7 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
+            `Native binding package version mismatch, expected 3.3.0-rc.8 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
           )
         }
         return binding
@@ -227,12 +227,12 @@ function requireNative() {
         const bindingPackageVersion =
           require('@vue-jsx/compiler-win32-arm64-msvc/package.json').version
         if (
-          bindingPackageVersion !== '3.3.0-rc.7' &&
+          bindingPackageVersion !== '3.3.0-rc.8' &&
           process.env.NAPI_RS_ENFORCE_VERSION_CHECK &&
           process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0'
         ) {
           throw new Error(
-            `Native binding package version mismatch, expected 3.3.0-rc.7 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
+            `Native binding package version mismatch, expected 3.3.0-rc.8 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
           )
         }
         return binding
@@ -253,12 +253,12 @@ function requireNative() {
       const bindingPackageVersion =
         require('@vue-jsx/compiler-darwin-universal/package.json').version
       if (
-        bindingPackageVersion !== '3.3.0-rc.7' &&
+        bindingPackageVersion !== '3.3.0-rc.8' &&
         process.env.NAPI_RS_ENFORCE_VERSION_CHECK &&
         process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0'
       ) {
         throw new Error(
-          `Native binding package version mismatch, expected 3.3.0-rc.7 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
+          `Native binding package version mismatch, expected 3.3.0-rc.8 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
         )
       }
       return binding
@@ -275,12 +275,12 @@ function requireNative() {
         const binding = require('@vue-jsx/compiler-darwin-x64')
         const bindingPackageVersion = require('@vue-jsx/compiler-darwin-x64/package.json').version
         if (
-          bindingPackageVersion !== '3.3.0-rc.7' &&
+          bindingPackageVersion !== '3.3.0-rc.8' &&
           process.env.NAPI_RS_ENFORCE_VERSION_CHECK &&
           process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0'
         ) {
           throw new Error(
-            `Native binding package version mismatch, expected 3.3.0-rc.7 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
+            `Native binding package version mismatch, expected 3.3.0-rc.8 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
           )
         }
         return binding
@@ -297,12 +297,12 @@ function requireNative() {
         const binding = require('@vue-jsx/compiler-darwin-arm64')
         const bindingPackageVersion = require('@vue-jsx/compiler-darwin-arm64/package.json').version
         if (
-          bindingPackageVersion !== '3.3.0-rc.7' &&
+          bindingPackageVersion !== '3.3.0-rc.8' &&
           process.env.NAPI_RS_ENFORCE_VERSION_CHECK &&
           process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0'
         ) {
           throw new Error(
-            `Native binding package version mismatch, expected 3.3.0-rc.7 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
+            `Native binding package version mismatch, expected 3.3.0-rc.8 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
           )
         }
         return binding
@@ -323,12 +323,12 @@ function requireNative() {
         const binding = require('@vue-jsx/compiler-freebsd-x64')
         const bindingPackageVersion = require('@vue-jsx/compiler-freebsd-x64/package.json').version
         if (
-          bindingPackageVersion !== '3.3.0-rc.7' &&
+          bindingPackageVersion !== '3.3.0-rc.8' &&
           process.env.NAPI_RS_ENFORCE_VERSION_CHECK &&
           process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0'
         ) {
           throw new Error(
-            `Native binding package version mismatch, expected 3.3.0-rc.7 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
+            `Native binding package version mismatch, expected 3.3.0-rc.8 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
           )
         }
         return binding
@@ -346,12 +346,12 @@ function requireNative() {
         const bindingPackageVersion =
           require('@vue-jsx/compiler-freebsd-arm64/package.json').version
         if (
-          bindingPackageVersion !== '3.3.0-rc.7' &&
+          bindingPackageVersion !== '3.3.0-rc.8' &&
           process.env.NAPI_RS_ENFORCE_VERSION_CHECK &&
           process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0'
         ) {
           throw new Error(
-            `Native binding package version mismatch, expected 3.3.0-rc.7 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
+            `Native binding package version mismatch, expected 3.3.0-rc.8 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
           )
         }
         return binding
@@ -369,12 +369,12 @@ function requireNative() {
         const bindingPackageVersion =
           require('@vue-jsx/compiler-freebsd-ppc64/package.json').version
         if (
-          bindingPackageVersion !== '3.3.0-rc.7' &&
+          bindingPackageVersion !== '3.3.0-rc.8' &&
           process.env.NAPI_RS_ENFORCE_VERSION_CHECK &&
           process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0'
         ) {
           throw new Error(
-            `Native binding package version mismatch, expected 3.3.0-rc.7 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
+            `Native binding package version mismatch, expected 3.3.0-rc.8 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
           )
         }
         return binding
@@ -397,12 +397,12 @@ function requireNative() {
           const bindingPackageVersion =
             require('@vue-jsx/compiler-linux-x64-musl/package.json').version
           if (
-            bindingPackageVersion !== '3.3.0-rc.7' &&
+            bindingPackageVersion !== '3.3.0-rc.8' &&
             process.env.NAPI_RS_ENFORCE_VERSION_CHECK &&
             process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0'
           ) {
             throw new Error(
-              `Native binding package version mismatch, expected 3.3.0-rc.7 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
+              `Native binding package version mismatch, expected 3.3.0-rc.8 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
             )
           }
           return binding
@@ -420,12 +420,12 @@ function requireNative() {
           const bindingPackageVersion =
             require('@vue-jsx/compiler-linux-x64-gnu/package.json').version
           if (
-            bindingPackageVersion !== '3.3.0-rc.7' &&
+            bindingPackageVersion !== '3.3.0-rc.8' &&
             process.env.NAPI_RS_ENFORCE_VERSION_CHECK &&
             process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0'
           ) {
             throw new Error(
-              `Native binding package version mismatch, expected 3.3.0-rc.7 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
+              `Native binding package version mismatch, expected 3.3.0-rc.8 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
             )
           }
           return binding
@@ -445,12 +445,12 @@ function requireNative() {
           const bindingPackageVersion =
             require('@vue-jsx/compiler-linux-arm64-musl/package.json').version
           if (
-            bindingPackageVersion !== '3.3.0-rc.7' &&
+            bindingPackageVersion !== '3.3.0-rc.8' &&
             process.env.NAPI_RS_ENFORCE_VERSION_CHECK &&
             process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0'
           ) {
             throw new Error(
-              `Native binding package version mismatch, expected 3.3.0-rc.7 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
+              `Native binding package version mismatch, expected 3.3.0-rc.8 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
             )
           }
           return binding
@@ -468,12 +468,12 @@ function requireNative() {
           const bindingPackageVersion =
             require('@vue-jsx/compiler-linux-arm64-gnu/package.json').version
           if (
-            bindingPackageVersion !== '3.3.0-rc.7' &&
+            bindingPackageVersion !== '3.3.0-rc.8' &&
             process.env.NAPI_RS_ENFORCE_VERSION_CHECK &&
             process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0'
           ) {
             throw new Error(
-              `Native binding package version mismatch, expected 3.3.0-rc.7 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
+              `Native binding package version mismatch, expected 3.3.0-rc.8 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
             )
           }
           return binding
@@ -493,12 +493,12 @@ function requireNative() {
           const bindingPackageVersion =
             require('@vue-jsx/compiler-linux-arm-musleabihf/package.json').version
           if (
-            bindingPackageVersion !== '3.3.0-rc.7' &&
+            bindingPackageVersion !== '3.3.0-rc.8' &&
             process.env.NAPI_RS_ENFORCE_VERSION_CHECK &&
             process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0'
           ) {
             throw new Error(
-              `Native binding package version mismatch, expected 3.3.0-rc.7 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
+              `Native binding package version mismatch, expected 3.3.0-rc.8 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
             )
           }
           return binding
@@ -516,12 +516,12 @@ function requireNative() {
           const bindingPackageVersion =
             require('@vue-jsx/compiler-linux-arm-gnueabihf/package.json').version
           if (
-            bindingPackageVersion !== '3.3.0-rc.7' &&
+            bindingPackageVersion !== '3.3.0-rc.8' &&
             process.env.NAPI_RS_ENFORCE_VERSION_CHECK &&
             process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0'
           ) {
             throw new Error(
-              `Native binding package version mismatch, expected 3.3.0-rc.7 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
+              `Native binding package version mismatch, expected 3.3.0-rc.8 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
             )
           }
           return binding
@@ -541,12 +541,12 @@ function requireNative() {
           const bindingPackageVersion =
             require('@vue-jsx/compiler-linux-loong64-musl/package.json').version
           if (
-            bindingPackageVersion !== '3.3.0-rc.7' &&
+            bindingPackageVersion !== '3.3.0-rc.8' &&
             process.env.NAPI_RS_ENFORCE_VERSION_CHECK &&
             process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0'
           ) {
             throw new Error(
-              `Native binding package version mismatch, expected 3.3.0-rc.7 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
+              `Native binding package version mismatch, expected 3.3.0-rc.8 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
             )
           }
           return binding
@@ -564,12 +564,12 @@ function requireNative() {
           const bindingPackageVersion =
             require('@vue-jsx/compiler-linux-loong64-gnu/package.json').version
           if (
-            bindingPackageVersion !== '3.3.0-rc.7' &&
+            bindingPackageVersion !== '3.3.0-rc.8' &&
             process.env.NAPI_RS_ENFORCE_VERSION_CHECK &&
             process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0'
           ) {
             throw new Error(
-              `Native binding package version mismatch, expected 3.3.0-rc.7 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
+              `Native binding package version mismatch, expected 3.3.0-rc.8 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
             )
           }
           return binding
@@ -589,12 +589,12 @@ function requireNative() {
           const bindingPackageVersion =
             require('@vue-jsx/compiler-linux-riscv64-musl/package.json').version
           if (
-            bindingPackageVersion !== '3.3.0-rc.7' &&
+            bindingPackageVersion !== '3.3.0-rc.8' &&
             process.env.NAPI_RS_ENFORCE_VERSION_CHECK &&
             process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0'
           ) {
             throw new Error(
-              `Native binding package version mismatch, expected 3.3.0-rc.7 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
+              `Native binding package version mismatch, expected 3.3.0-rc.8 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
             )
           }
           return binding
@@ -612,12 +612,12 @@ function requireNative() {
           const bindingPackageVersion =
             require('@vue-jsx/compiler-linux-riscv64-gnu/package.json').version
           if (
-            bindingPackageVersion !== '3.3.0-rc.7' &&
+            bindingPackageVersion !== '3.3.0-rc.8' &&
             process.env.NAPI_RS_ENFORCE_VERSION_CHECK &&
             process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0'
           ) {
             throw new Error(
-              `Native binding package version mismatch, expected 3.3.0-rc.7 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
+              `Native binding package version mismatch, expected 3.3.0-rc.8 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
             )
           }
           return binding
@@ -636,12 +636,12 @@ function requireNative() {
         const bindingPackageVersion =
           require('@vue-jsx/compiler-linux-ppc64-gnu/package.json').version
         if (
-          bindingPackageVersion !== '3.3.0-rc.7' &&
+          bindingPackageVersion !== '3.3.0-rc.8' &&
           process.env.NAPI_RS_ENFORCE_VERSION_CHECK &&
           process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0'
         ) {
           throw new Error(
-            `Native binding package version mismatch, expected 3.3.0-rc.7 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
+            `Native binding package version mismatch, expected 3.3.0-rc.8 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
           )
         }
         return binding
@@ -659,12 +659,12 @@ function requireNative() {
         const bindingPackageVersion =
           require('@vue-jsx/compiler-linux-s390x-gnu/package.json').version
         if (
-          bindingPackageVersion !== '3.3.0-rc.7' &&
+          bindingPackageVersion !== '3.3.0-rc.8' &&
           process.env.NAPI_RS_ENFORCE_VERSION_CHECK &&
           process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0'
         ) {
           throw new Error(
-            `Native binding package version mismatch, expected 3.3.0-rc.7 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
+            `Native binding package version mismatch, expected 3.3.0-rc.8 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
           )
         }
         return binding
@@ -686,12 +686,12 @@ function requireNative() {
         const bindingPackageVersion =
           require('@vue-jsx/compiler-openharmony-arm64/package.json').version
         if (
-          bindingPackageVersion !== '3.3.0-rc.7' &&
+          bindingPackageVersion !== '3.3.0-rc.8' &&
           process.env.NAPI_RS_ENFORCE_VERSION_CHECK &&
           process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0'
         ) {
           throw new Error(
-            `Native binding package version mismatch, expected 3.3.0-rc.7 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
+            `Native binding package version mismatch, expected 3.3.0-rc.8 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
           )
         }
         return binding
@@ -709,12 +709,12 @@ function requireNative() {
         const bindingPackageVersion =
           require('@vue-jsx/compiler-openharmony-x64/package.json').version
         if (
-          bindingPackageVersion !== '3.3.0-rc.7' &&
+          bindingPackageVersion !== '3.3.0-rc.8' &&
           process.env.NAPI_RS_ENFORCE_VERSION_CHECK &&
           process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0'
         ) {
           throw new Error(
-            `Native binding package version mismatch, expected 3.3.0-rc.7 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
+            `Native binding package version mismatch, expected 3.3.0-rc.8 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
           )
         }
         return binding
@@ -732,12 +732,12 @@ function requireNative() {
         const bindingPackageVersion =
           require('@vue-jsx/compiler-openharmony-arm/package.json').version
         if (
-          bindingPackageVersion !== '3.3.0-rc.7' &&
+          bindingPackageVersion !== '3.3.0-rc.8' &&
           process.env.NAPI_RS_ENFORCE_VERSION_CHECK &&
           process.env.NAPI_RS_ENFORCE_VERSION_CHECK !== '0'
         ) {
           throw new Error(
-            `Native binding package version mismatch, expected 3.3.0-rc.7 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
+            `Native binding package version mismatch, expected 3.3.0-rc.8 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
           )
         }
         return binding
@@ -878,9 +878,9 @@ if (!nativeBinding || forceWasi) {
         ) {
           const bindingPackageVersion =
             require('@vue-jsx/compiler-wasm32-wasi/package.json').version
-          if (bindingPackageVersion !== '3.3.0-rc.7') {
+          if (bindingPackageVersion !== '3.3.0-rc.8') {
             throw new Error(
-              `WASI binding package version mismatch, expected 3.3.0-rc.7 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
+              `WASI binding package version mismatch, expected 3.3.0-rc.8 but got ${bindingPackageVersion}. You can reinstall dependencies to fix this issue.`,
             )
           }
         }
