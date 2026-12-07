@@ -11,8 +11,9 @@ use oxc_ast::ast::{
 };
 use oxc_ast::builder::AstBuilder;
 use oxc_span::{GetSpan, SPAN, Span};
+use rustc_hash::FxHashSet as HashSet;
 use std::borrow::Cow;
-use std::{cell::RefCell, collections::HashSet, mem, rc::Rc};
+use std::{cell::RefCell, mem, rc::Rc};
 pub mod transform_children;
 pub mod transform_element;
 pub mod transform_key;
@@ -218,7 +219,7 @@ impl<'a> TransformContext<'a> {
       children_template: RefCell::new(Vec::new()),
       in_v_once: RefCell::new(*options.in_v_once.borrow()),
       in_v_for: RefCell::new(*options.in_v_for.borrow()),
-      seen: Rc::new(RefCell::new(HashSet::new())),
+      seen: Rc::new(RefCell::new(HashSet::default())),
       effect_index: RefCell::new(0),
       operation_index: RefCell::new(0),
       order: RefCell::new(0),
@@ -226,7 +227,7 @@ impl<'a> TransformContext<'a> {
       is_last_effective_child: RefCell::new(true),
       is_on_rightmost_path: RefCell::new(true),
       template_close_blocks: RefCell::new(false),
-      template_close_tags: RefCell::new(HashSet::new()),
+      template_close_tags: RefCell::new(HashSet::default()),
       template_scope: RefCell::new(0),
       ns: RefCell::default(),
       global_id: RefCell::new(0),

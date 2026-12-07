@@ -1,5 +1,6 @@
 use oxc_ast::ast::{ConditionalExpression, Expression, JSXChild, Str};
-use std::{borrow::Cow, collections::HashSet};
+use rustc_hash::FxHashSet as HashSet;
+use std::borrow::Cow;
 
 use napi::Either;
 use oxc_allocator::{GetAllocator, TakeIn};

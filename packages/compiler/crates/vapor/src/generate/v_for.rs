@@ -5,7 +5,8 @@ use oxc_ast::ast::{
   IdentifierName, MemberExpression, Statement, Str, VariableDeclaration, VariableDeclarationKind,
   VariableDeclarator,
 };
-use std::{collections::HashMap, mem};
+use rustc_hash::FxHashMap as HashMap;
+use std::mem;
 
 use common::{
   expression::{gen_getter, is_globally_allowed},

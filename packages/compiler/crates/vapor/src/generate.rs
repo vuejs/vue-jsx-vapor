@@ -25,7 +25,8 @@ use oxc_ast::ast::{
   FunctionBody, Statement, Str, StringLiteral, VariableDeclaration, VariableDeclarationKind,
   VariableDeclarator,
 };
-use std::{cell::RefCell, collections::HashMap, mem};
+use rustc_hash::FxHashMap as HashMap;
+use std::{cell::RefCell, mem};
 
 use common::{options::TransformOptions, text::to_valid_asset_id};
 use oxc_ast::builder::AstBuilder;

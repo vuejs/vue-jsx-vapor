@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use rustc_hash::FxHashMap as HashMap;
 
 use common::{
   check::{get_directive_name, is_jsx_component},
@@ -168,7 +168,7 @@ pub fn cache_static_children<'a>(
   }
 
   let mut static_chunks = if to_cache.is_empty() {
-    HashMap::new()
+    HashMap::default()
   } else {
     stringify_static(children, context, codegen_map, &to_cache, false, parent_ns)
   };

@@ -3,7 +3,7 @@ use oxc_ast::ast::{
   ConditionalExpression, Expression, JSXAttributeValue, JSXChild, JSXElement, ObjectProperty,
   PropertyKey, Str,
 };
-use std::collections::HashMap;
+use rustc_hash::FxHashMap as HashMap;
 
 use napi::bindgen_prelude::Either3;
 

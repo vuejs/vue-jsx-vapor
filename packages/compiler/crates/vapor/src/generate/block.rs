@@ -3,8 +3,8 @@ use oxc_ast::ast::{
   ArrayExpressionElement, ArrowFunctionBody, Expression, FormalParameter, FormalParameterKind,
   FormalParameters, FunctionBody, Statement, Str,
 };
+use rustc_hash::FxHashMap as HashMap;
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 use std::mem::{self};
 use std::rc::Rc;
 
@@ -351,7 +351,8 @@ pub fn find_returned_dynamic<'a>(
 // the dynamic info of each returned root, in `returns` order
 fn get_returned_dynamic_indices(block: &BlockIRNode) -> Vec<Option<usize>> {
   let children = &block.dynamic.children;
-  let mut by_id: HashMap<i32, usize> = HashMap::with_capacity(children.len());
+  let mut by_id: HashMap<i32, usize> =
+    HashMap::with_capacity_and_hasher(children.len(), Default::default());
   for (index, child) in children.iter().enumerate() {
     if let Some(id) = child.id {
       by_id.insert(id, index);

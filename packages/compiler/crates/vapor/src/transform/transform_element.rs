@@ -2,7 +2,8 @@ use oxc_ast::ast::{
   Expression, JSXAttribute, JSXAttributeItem, JSXAttributeName, JSXAttributeValue, JSXChild,
   JSXElement, JSXElementName, JSXExpression, Str,
 };
-use std::{borrow::Cow, cell::RefCell, collections::HashSet, mem, rc::Rc};
+use rustc_hash::FxHashSet as HashSet;
+use std::{borrow::Cow, cell::RefCell, mem, rc::Rc};
 
 use napi::{Either, bindgen_prelude::Either3};
 use oxc_allocator::{CloneIn, GetAllocator, TakeIn};

@@ -3,7 +3,7 @@ use oxc_ast::ast::{
   Expression, JSXAttribute, JSXAttributeItem, JSXAttributeName, JSXAttributeValue, JSXChild,
   JSXElement, Str,
 };
-use std::collections::HashMap;
+use rustc_hash::FxHashMap as HashMap;
 
 use common::{
   check::{
@@ -81,7 +81,7 @@ pub fn stringify_static<'a>(
   is_parent_cached: bool,
   parent_ns: NsContext<'a>,
 ) -> HashMap<Span, Expression<'a>> {
-  let mut static_chunks = HashMap::new();
+  let mut static_chunks = HashMap::default();
 
   // No bail for slot content. Upstream needs one because its `cacheStatic`
   // walks the tree and splices `parent.children`, which is not necessarily the

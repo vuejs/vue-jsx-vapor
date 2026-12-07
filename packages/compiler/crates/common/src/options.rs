@@ -1,10 +1,8 @@
 use napi_derive::napi;
 use oxc_allocator::Allocator;
 use oxc_semantic::Semantic;
-use std::{
-  cell::RefCell,
-  collections::{BTreeSet, HashMap},
-};
+use rustc_hash::FxHashMap as HashMap;
+use std::{cell::RefCell, collections::BTreeSet};
 
 use indexmap::IndexMap;
 use napi::Either;
@@ -132,8 +130,8 @@ impl<'a> Default for TransformOptions<'a> {
       in_v_for: RefCell::new(0),
       in_v_once: RefCell::new(false),
       in_vapor: RefCell::new(0),
-      identifiers: RefCell::new(HashMap::new()),
-      vapor_identifiers: RefCell::new(HashMap::new()),
+      identifiers: RefCell::new(HashMap::default()),
+      vapor_identifiers: RefCell::new(HashMap::default()),
       vapor_slot_props_index: RefCell::new(0),
       slot_scopes: RefCell::new(IndexMap::new()),
       cache_index: RefCell::new(0),
@@ -141,7 +139,7 @@ impl<'a> Default for TransformOptions<'a> {
       optimize: true,
       runtime_module_name: None,
       merge_props: true,
-      scope_identifiers_map: RefCell::new(HashMap::new()),
+      scope_identifiers_map: RefCell::new(HashMap::default()),
     }
   }
 }

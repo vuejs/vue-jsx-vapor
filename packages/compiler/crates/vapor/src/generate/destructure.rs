@@ -4,7 +4,8 @@ use oxc_ast::ast::{
   Expression, FormalParameter, IdentifierName, MemberExpression, NumericLiteral,
   ObjectPropertyKind, PropertyKey, Str,
 };
-use std::{cell::RefCell, collections::HashMap, rc::Rc};
+use rustc_hash::FxHashMap as HashMap;
+use std::{cell::RefCell, rc::Rc};
 
 use common::{expression::gen_getter, walk::WalkIdentifiers};
 
@@ -122,7 +123,8 @@ impl<'a> CodegenContext<'a> {
     value_ast: Option<&mut Expression<'a>>,
     path: Expression<'a>,
   ) -> HashMap<&'a str, Expression<'a>> {
-    let id_map: Rc<RefCell<HashMap<&'a str, Expression>>> = Rc::new(RefCell::new(HashMap::new()));
+    let id_map: Rc<RefCell<HashMap<&'a str, Expression>>> =
+      Rc::new(RefCell::new(HashMap::default()));
     let Some(value_ast) = value_ast else {
       return id_map.take();
     };

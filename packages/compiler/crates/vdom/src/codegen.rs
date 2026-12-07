@@ -4,7 +4,7 @@ use oxc_ast::ast::{
   FormalParameters, FunctionBody, JSXChild, Statement, Str, StringLiteral, VariableDeclaration,
   VariableDeclarationKind, VariableDeclarator,
 };
-use std::collections::HashMap;
+use rustc_hash::FxHashMap as HashMap;
 
 use common::text::{compact_hash_string, resolve_jsx_text, to_valid_asset_id};
 use napi::bindgen_prelude::Either3;

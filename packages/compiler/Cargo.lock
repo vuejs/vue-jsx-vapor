@@ -176,6 +176,7 @@ dependencies = [
  "oxc_semantic",
  "oxc_span",
  "phf",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -1404,6 +1405,7 @@ dependencies = [
  "oxc_semantic",
  "oxc_span",
  "oxc_str",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -1420,6 +1422,7 @@ dependencies = [
  "oxc_semantic",
  "oxc_span",
  "phf",
+ "rustc-hash",
 ]
 
 [[package]]

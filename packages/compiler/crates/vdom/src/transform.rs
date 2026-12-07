@@ -17,8 +17,8 @@ use oxc_ast::AstKind;
 use oxc_ast::builder::AstBuilder;
 use oxc_semantic::{NodeId, Semantic};
 use oxc_span::{GetSpan, SPAN, Span};
-use std::collections::HashMap;
-use std::{cell::RefCell, collections::HashSet, rc::Rc};
+use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
+use std::{cell::RefCell, rc::Rc};
 pub mod cache_static;
 pub mod stringify_static;
 pub mod transform_children;
@@ -106,7 +106,7 @@ impl<'a> TransformContext<'a> {
 
     TransformContext {
       allocator,
-      seen: Rc::new(RefCell::new(HashSet::new())),
+      seen: Rc::new(RefCell::new(HashSet::default())),
       root_node: RefCell::new(RootNode::from(
         ast,
         options,
@@ -117,13 +117,13 @@ impl<'a> TransformContext<'a> {
       root_assign_name,
       source_text: *options.source_text.borrow(),
       ast,
-      constant_cache: RefCell::new(HashMap::new()),
-      codegen_map: RefCell::new(HashMap::new()),
-      v_if_map: RefCell::new(HashMap::new()),
+      constant_cache: RefCell::new(HashMap::default()),
+      codegen_map: RefCell::new(HashMap::default()),
+      v_if_map: RefCell::new(HashMap::default()),
       cache_index: RefCell::new(0),
       components: RefCell::new(IndexSet::new()),
       directives: RefCell::new(IndexSet::new()),
-      reference_expressions: RefCell::new(HashMap::new()),
+      reference_expressions: RefCell::new(HashMap::default()),
       has_slot: RefCell::new(false),
       options,
     }

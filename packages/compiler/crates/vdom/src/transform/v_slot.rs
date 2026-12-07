@@ -4,7 +4,7 @@ use oxc_ast::ast::{
   Expression, FormalParameter, FormalParameterKind, FormalParameters, JSXAttributeValue, JSXChild,
   JSXElement, ObjectPropertyKind, PropertyKey, Statement, Str,
 };
-use std::collections::HashSet;
+use rustc_hash::FxHashSet as HashSet;
 
 use common::{
   check::is_simple_identifier,
@@ -164,7 +164,7 @@ pub fn build_slots<'a>(
   let mut has_template_slots = false;
   let mut has_named_default_slot = false;
   let mut implicit_default_children = ArenaVec::new_in(ast);
-  let mut seen_slot_names = HashSet::new();
+  let mut seen_slot_names = HashSet::default();
   let mut conditional_branch_index = 0;
 
   for (i, slot_element) in node.children.iter_mut().enumerate() {

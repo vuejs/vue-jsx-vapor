@@ -14,4 +14,5 @@ oxc_semantic = { workspace = true }
 napi = { workspace = true }
 indexmap = { workspace = true }
 phf = { workspace = true }
+rustc-hash = { workspace = true }
 common = { workspace = true }
