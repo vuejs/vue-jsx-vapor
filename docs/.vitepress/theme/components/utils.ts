@@ -1,13 +1,21 @@
-import { computed, ref, type Ref } from 'vue'
+import { computed, onMounted, ref, type Ref } from 'vue'
 
 export function useRouteQuery<T extends string | boolean>(
   name: string,
   defaultValue?: T,
   reload = false,
 ) {
-  const searchParams = new URLSearchParams(location.search)
-  const data = searchParams.get(name)
-  const value = ref(data || localStorage.getItem(name) || defaultValue)
+  const value = ref<string | boolean | undefined>(defaultValue)
+
+  // The flags live in the URL and in localStorage, neither of which exists while
+  // VitePress prerenders. Read them after mount instead of during setup: the
+  // server and the first client render then agree, and hydration picks the real
+  // value up right after.
+  onMounted(() => {
+    value.value =
+      new URLSearchParams(location.search).get(name) || localStorage.getItem(name) || defaultValue
+  })
+
   return computed({
     get() {
       return value.value === 'true' ? true : value.value === 'false' ? false : value.value
