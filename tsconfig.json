@@ -17,5 +17,5 @@
     "skipLibCheck": true
   },
   "include": ["packages"],
-  "exclude": ["packages/macros"]
+  "exclude": ["packages/macros", "packages/*/dist"]
 }
