@@ -1,0 +1,43 @@
+# Vue JSX
+
+> High-performance Vue JSX compiler powered by Oxc. Compiles `.jsx` and `.tsx` to Vue Virtual DOM by default, or to Vapor Mode for fine-grained reactive updates.
+
+Vue JSX is written in Rust and powered by Oxc, reporting 30x faster compilation
+than Babel for Virtual DOM and 50x for Vapor. It integrates with Vite, Rollup,
+Rolldown, webpack, Rspack, Rsbuild, esbuild, Bun, Nuxt, and Astro.
+
+Requires `"jsxImportSource": "vue-jsx"` in `tsconfig.json`. There is no global
+`JSX` namespace; import it explicitly with `import type { JSX } from 'vue-jsx'`.
+Vapor output requires Vue 3.6 or later.
+
+## Introduction
+
+- [Getting Started](https://vuejsx.dev/introduction/getting-started): installation, Vite plugin, TypeScript configuration
+- [Options](https://vuejsx.dev/introduction/options): plugin options and compiler options such as `vapor`, `macros`, `optimize`, `mergeProps`
+- [Vapor Mode](https://vuejsx.dev/introduction/interop): enabling Vapor globally or per file, and interop between Virtual DOM and Vapor trees
+- [Migration](https://vuejsx.dev/introduction/migration): migrating from `vue-jsx-vapor` or Babel Vue JSX
+- [ESLint](https://vuejsx.dev/introduction/eslint): rules from `@vue-jsx/eslint` under the `vue-jsx/` prefix
+
+## TypeScript
+
+- [Configuration](https://vuejsx.dev/typescript/configuration): `jsxImportSource`, restoring a global `JSX` namespace, module augmentation
+- [Component Types](https://vuejsx.dev/typescript/component-types): prop, ref, and slot inference
+- [Volar Plugin](https://vuejsx.dev/typescript/volar): editor and type-checking support for directives and macros
+
+## Features
+
+- [Components](https://vuejsx.dev/features/components): `defineComponent`, `defineVaporComponent`, `For`, `VaporFor`, attrs-as-props behavior
+- [Directives](https://vuejsx.dev/features/directives): `v-if`, `v-for`, `v-slot`, `v-model`, `_` modifiers, dynamic arguments
+- [Macros](https://vuejsx.dev/features/macros): `defineModel`, `defineSlots`, `defineExpose`, `defineStyle`
+- [Custom Elements](https://vuejsx.dev/features/custom-elements): using and defining custom elements
+
+## Tutorial
+
+- [Basic Tutorial](https://vuejsx.dev/tutorial/step-1/): a 15-step walkthrough from JSX basics through attributes, events, conditionals, lists, components, props, slots, and custom elements
+
+## Optional
+
+- [Playground](https://repl.vuejsx.dev)
+- [GitHub](https://github.com/vuejs/vue-jsx-vapor)
+- [npm: vue-jsx](https://www.npmjs.com/package/vue-jsx)
+- Agent skill: `vue-jsx` ships a `SKILL.md` in its npm package; run `npx skills sync` in a project that depends on it

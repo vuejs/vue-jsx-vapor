@@ -1,0 +1,128 @@
+use oxc_ast::ast::{Expression, JSXAttribute, JSXAttributeValue, JSXElement, Str};
+use std::borrow::Cow;
+
+use oxc_span::{GetSpan, SPAN};
+
+use crate::{
+  ir::index::{BlockIRNode, DirectiveIRNode, OperationNode},
+  transform::{DirectiveTransformResult, TransformContext},
+};
+use common::{
+  directive::{Directives, resolve_directive},
+  error::ErrorCodes,
+};
+
+pub fn transform_v_model<'a>(
+  directives: &Directives<'a>,
+  _dir: &'a mut JSXAttribute<'a>,
+  node: &JSXElement<'a>,
+  context: &'a TransformContext<'a>,
+  context_block: &mut BlockIRNode<'a>,
+) -> Option<DirectiveTransformResult<'a>> {
+  let ast = context.ast;
+  let dir = resolve_directive(_dir, context.ast);
+
+  let Some(exp) = &dir.exp else {
+    context.options.on_error.as_ref()(ErrorCodes::VModelNoExpression.message(), dir.span);
+    return None;
+  };
+
+  let target = exp.get_inner_expression();
+  if !(target.is_identifier_reference() || target.is_member_expression()) {
+    context.options.on_error.as_ref()(ErrorCodes::VModelMalformedExpression.message(), exp.span());
+    return None;
+  }
+
+  let is_component = directives.is_component;
+  if is_component {
+    return Some(DirectiveTransformResult {
+      key: if let Some(arg) = dir.arg {
+        arg
+      } else {
+        Expression::new_string_literal(SPAN, Str::new_const("modelValue"), None, ast)
+      },
+      value: dir.exp.unwrap(),
+      to_display_string: false,
+      model: true,
+      model_modifiers: Some(dir.modifiers),
+      handler: false,
+      handler_modifiers: None,
+      modifier: None,
+      runtime_camelize: false,
+    });
+  }
+
+  if dir.arg.is_some() {
+    context.options.on_error.as_ref()(ErrorCodes::VModelArgOnElement.message(), dir.span);
+  }
+
+  let tag = directives.tag_name;
+  let is_custom_element = directives.is_custom_element;
+  let mut model_type = "text";
+  if matches!(tag, "input" | "textarea" | "select") || is_custom_element {
+    if tag == "input" || is_custom_element {
+      if let Some(_type) = directives._type.as_ref() {
+        let value = &_type.value;
+        if let Some(JSXAttributeValue::ExpressionContainer(_)) = value {
+          // type={foo}
+          model_type = "dynamic"
+        } else if let Some(JSXAttributeValue::StringLiteral(value)) = value {
+          match value.value.as_str().unwrap_or_default() {
+            "radio" => model_type = "radio",
+            "checkbox" => model_type = "checkbox",
+            "file" => {
+              model_type = "";
+              context.options.on_error.as_ref()(
+                ErrorCodes::VModelOnFileInputElement.message(),
+                node.span,
+              );
+            }
+            // text type
+            _ => check_duplicated_value(directives, context),
+          }
+        }
+      } else if directives.has_dynamic_key_v_bind {
+        // element has bindings with dynamic keys, which can possibly contain "type".
+        model_type = "dynamic";
+      } else {
+        // text type
+        check_duplicated_value(directives, context)
+      }
+    } else if tag == "select" {
+      model_type = "select"
+    } else {
+      // textarea
+      check_duplicated_value(directives, context)
+    }
+  } else if !is_custom_element {
+    context.options.on_error.as_ref()(ErrorCodes::VModelOnInvalidElement.message(), node.span)
+  }
+
+  if !model_type.is_empty() {
+    let element = context.reference(&mut context_block.dynamic);
+    context.register_operation(
+      context_block,
+      OperationNode::Directive(DirectiveIRNode {
+        directive: true,
+        element,
+        dir,
+        name: Cow::Borrowed("model"),
+        model_type: Some(model_type),
+        builtin: true,
+        asset: false,
+        once: *context.in_v_once.borrow(),
+      }),
+      None,
+    )
+  }
+
+  None
+}
+
+fn check_duplicated_value(directives: &Directives, context: &TransformContext) {
+  if let Some(value) = directives.value.as_ref()
+    && !matches!(value.value, Some(JSXAttributeValue::StringLiteral(_)))
+  {
+    context.options.on_error.as_ref()(ErrorCodes::VModelUnnecessaryValue.message(), value.span);
+  }
+}

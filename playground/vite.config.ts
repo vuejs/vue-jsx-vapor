@@ -1,35 +1,34 @@
 import Vue from '@vitejs/plugin-vue'
-import DefineRender from '@vue-macros/define-render/vite'
-import { defineConfig } from 'vite'
+import { defineConfig, lazyPlugins } from 'vite-plus'
 import Inspect from 'vite-plugin-inspect'
-import VueJsxVapor from 'vue-jsx-vapor/vite'
+import VueJsx from 'vue-jsx/vite'
 
-const interops = ['*/vdom/**/*.tsx', '*/interop.tsx']
+const vdom = ['*/vdom/*.tsx']
+
 export default defineConfig({
-  plugins: [
+  // vite-plus runs oxc before plugins and oxc doesn't read `jsxImportSource`
+  // from tsconfig, so point it at our runtime explicitly.
+  oxc: {
+    jsx: {
+      importSource: 'vue-jsx',
+    },
+  },
+  // The dep scanner transforms extracted `<script>` blocks on its own, using
+  // `optimizeDeps.rolldownOptions.transform.jsx` (defaults to `react`) instead
+  // of the root `oxc` config above.
+  optimizeDeps: {
+    rolldownOptions: {
+      transform: {
+        jsx: {
+          importSource: 'vue-jsx',
+        },
+      },
+    },
+  },
+  plugins: lazyPlugins(() => [
     Vue(),
-    VueJsxVapor({
-      include: interops,
-      interop: true,
-      macros: {
-        include: interops,
-      },
-      compiler: {
-        runtimeModuleName: 'vue-jsx-vapor',
-      },
-    }),
-    VueJsxVapor({
-      exclude: interops,
-      macros: {
-        exclude: interops,
-      },
-      compiler: {
-        runtimeModuleName: 'vue-jsx-vapor',
-      },
-    }),
-    DefineRender({
-      vapor: true,
-    }),
+    VueJsx({ include: vdom }),
+    VueJsx({ exclude: vdom, vapor: true }),
     Inspect(),
-  ],
+  ]),
 })
