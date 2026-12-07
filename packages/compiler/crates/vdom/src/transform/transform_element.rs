@@ -93,6 +93,18 @@ pub unsafe fn transform_element<'a>(
   let is_component = directives.is_component;
   let parent_span = parent_node.span();
   let is_fragment = vnode_tag == "Fragment" || vnode_tag == "_Fragment";
+  // <svg>, <foreignObject> and <math> must be forced into blocks so that block
+  // updates inside get proper isSVG flag at runtime. (#639, #643)
+  // This is technically web-specific, but splitting the logic out of core
+  // leads to too much unnecessary complexity.
+  //
+  // It has to be kept in `is_block_required` as well, not just folded into
+  // `should_use_block`: a stable `v-for` demotes its child back to a plain
+  // vnode unless the child insists on being a block (see `transform_v_for`),
+  // and losing the block loses the namespace on update.
+  let mut is_block_required =
+    !is_component && (vnode_tag == "svg" || vnode_tag == "foreignObject" || vnode_tag == "math");
+
   let mut should_use_block = RootNode::is_single_root(parent_node.span())
     || RootNode::is_fragment(parent_node)
     || vnode_tag == "Teleport"
@@ -100,12 +112,7 @@ pub unsafe fn transform_element<'a>(
     || is_fragment
       && (context.v_if_map.borrow().contains_key(&parent_span) // conditional expression
         || (parent_span.start > parent_span.end && (parent_span.start - parent_span.end) > 3)) // template with v-if / v-for
-    || (!is_component
-      // <svg> and <foreignObject> must be forced into blocks so that block
-      // updates inside get proper isSVG flag at runtime. (#639, #643)
-      // This is technically web-specific, but splitting the logic out of core
-      // leads to too much unnecessary complexity.
-      && (vnode_tag == "svg" || vnode_tag == "foreignObject" || vnode_tag == "math"));
+    || is_block_required;
 
   let _node = node as *mut oxc_allocator::Box<JSXElement>;
   let props_build_result = build_props(
@@ -121,7 +128,9 @@ pub unsafe fn transform_element<'a>(
   let mut patch_flag = props_build_result.patch_flag;
   let dynamic_prop_names = props_build_result.dynamic_prop_names;
   let needs_patch = props_build_result.needs_patch;
-  let is_block_required = props_build_result.is_block_required;
+  if props_build_result.is_block_required {
+    is_block_required = true;
+  }
   let vnode_directives = props_build_result.directives;
   if props_build_result.should_use_block {
     should_use_block = true;

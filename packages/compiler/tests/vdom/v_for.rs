@@ -535,3 +535,20 @@ fn key_with_an_empty_expression_container_is_ignored() {
   let key = |key: &str| transform(&format!("<div v-for={{i in list}}{key} />"), None).code;
   assert_eq!(key(" key={}"), key(""));
 }
+
+// #15894: a stable v-for demotes its child to a plain vnode unless the child
+// reports `is_block_required`. <svg> / <math> / <foreignObject> have to stay
+// blocks even then, otherwise updates inside them lose the isSVG flag.
+#[test]
+fn svg_stays_a_block_in_a_stable_v_for() {
+  let code = transform(
+    r#"<svg v-for={i in 2} key={i}><path class={{ on: i === active }} /></svg>"#,
+    None,
+  )
+  .code;
+  assert_snapshot!(code, @r#"
+  import { normalizeClass as _normalizeClass } from "/vue-jsx/vdom";
+  import { Fragment as _Fragment, createElementBlock as _createElementBlock, createElementVNode as _createElementVNode, openBlock as _openBlock, renderList as _renderList } from "vue";
+  _openBlock(), _createElementBlock(_Fragment, null, _renderList(2, (i) => (_openBlock(), _createElementBlock("svg", { key: i }, [_createElementVNode("path", { class: _normalizeClass({ on: i === active }) }, null, 2)]))), 64);
+  "#);
+}
