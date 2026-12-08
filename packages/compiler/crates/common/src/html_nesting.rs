@@ -7,95 +7,122 @@
 // `<p><span><div>` is valid at every step, yet the parser closes the `<p>` at
 // the `<div>`.
 
-use phf::phf_set;
-
 use crate::{check::is_void_tag, dom::is_valid_html_nesting};
 
+// `matches!` rather than `phf_set!`, for the reason spelled out in `check.rs`:
+// a literal `match` compiles to a length switch plus byte compares, while `phf`
+// hashes the key with SipHash13 first. These lookups all run per element.
+
 // Start tags that close an open `<p>` in button scope.
-static P_CLOSING_TAGS: phf::Set<&'static str> = phf_set! {
-  "address", "article", "aside", "blockquote", "dd", "details", "dialog", "div", "dl", "dt",
-  "fieldset", "figcaption", "figure", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6",
-  "header", "hgroup", "hr", "li", "main", "menu", "nav", "ol", "p", "pre", "section", "summary",
-  "table", "ul",
-};
+#[rustfmt::skip]
+fn is_p_closing_tag(value: &str) -> bool {
+  matches!(
+    value,
+    "address" | "article" | "aside" | "blockquote" | "dd" | "details" | "dialog" | "div" | "dl"
+      | "dt" | "fieldset" | "figcaption" | "figure" | "footer" | "form" | "h1" | "h2" | "h3"
+      | "h4" | "h5" | "h6" | "header" | "hgroup" | "hr" | "li" | "main" | "menu" | "nav" | "ol"
+      | "p" | "pre" | "section" | "summary" | "table" | "ul"
+  )
+}
 
 // "has an element in scope": the native html tags that end the search.
-static SCOPE_BOUNDARY_TAGS: phf::Set<&'static str> =
-  phf_set! { "caption", "object", "select", "table", "td", "th" };
+#[rustfmt::skip]
+fn is_scope_boundary_tag(value: &str) -> bool {
+  matches!(
+    value,
+    "caption" | "object" | "select" | "table" | "td" | "th"
+  )
+}
 
 // Markers in the list of active formatting elements.
-static FORMATTING_MARKER_TAGS: phf::Set<&'static str> =
-  phf_set! { "caption", "object", "td", "th" };
+#[rustfmt::skip]
+fn is_formatting_marker_tag(value: &str) -> bool {
+  matches!(
+    value,
+    "caption" | "object" | "td" | "th"
+  )
+}
 
 // Special elements: they end the search for an open `<li>`, `<dd>` or `<dt>`
 // (the parser exempts address, div and p there), and an "any other end tag"
 // that reaches one while still open is ignored.
-static SPECIAL_TAGS: phf::Set<&'static str> = phf_set! {
-  "address", "area", "article", "aside", "base", "blockquote", "body", "br", "button", "caption",
-  "col", "colgroup", "dd", "details", "div", "dl", "dt", "embed", "fieldset", "figcaption",
-  "figure", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "head", "header", "hgroup", "hr",
-  "html", "iframe", "img", "input", "li", "link", "main", "menu", "meta", "nav", "noscript",
-  "object", "ol", "p", "param", "pre", "script", "section", "select", "source", "style", "summary",
-  "table", "tbody", "td", "template", "textarea", "tfoot", "th", "thead", "title", "tr", "track",
-  "ul", "wbr",
-};
 
-/// Whether the html parser counts `tag` as special (`SPECIAL_TAGS`), which is
-/// what an "any other end tag" is ignored at.
+/// Whether the html parser counts `tag` as special, which is what an "any
+/// other end tag" is ignored at.
+#[rustfmt::skip]
 pub fn is_special_tag(tag: &str) -> bool {
-  SPECIAL_TAGS.contains(tag)
+  matches!(
+    tag,
+    "address" | "area" | "article" | "aside" | "base" | "blockquote" | "body" | "br" | "button"
+      | "caption" | "col" | "colgroup" | "dd" | "details" | "div" | "dl" | "dt" | "embed"
+      | "fieldset" | "figcaption" | "figure" | "footer" | "form" | "h1" | "h2" | "h3" | "h4"
+      | "h5" | "h6" | "head" | "header" | "hgroup" | "hr" | "html" | "iframe" | "img" | "input"
+      | "li" | "link" | "main" | "menu" | "meta" | "nav" | "noscript" | "object" | "ol" | "p"
+      | "param" | "pre" | "script" | "section" | "select" | "source" | "style" | "summary"
+      | "table" | "tbody" | "td" | "template" | "textarea" | "tfoot" | "th" | "thead" | "title"
+      | "tr" | "track" | "ul" | "wbr"
+  )
 }
 
 // Elements whose end tag the parser implies before an `<rt>` or `<rp>`.
-static IMPLIED_END_TAGS: phf::Set<&'static str> =
-  phf_set! { "dd", "dt", "li", "optgroup", "option", "p", "rp", "rt" };
+#[rustfmt::skip]
+fn is_implied_end_tag(value: &str) -> bool {
+  matches!(
+    value,
+    "dd" | "dt" | "li" | "optgroup" | "option" | "p" | "rp" | "rt"
+  )
+}
 
 fn ends_list_item_search(tag: &str) -> bool {
-  SPECIAL_TAGS.contains(tag) && !matches!(tag, "address" | "div" | "p")
+  is_special_tag(tag) && !matches!(tag, "address" | "div" | "p")
 }
 
 // End tags with handling of their own pop whatever is still open below them.
 // Any other end tag is ignored when it meets a special element on its way up
 // the stack, and a formatting end tag runs the adoption agency around one, so
 // under those an open special descendant has to close itself.
-static POPS_OPEN_DESCENDANTS_TAGS: phf::Set<&'static str> = phf_set! {
-  "address", "article", "aside", "blockquote", "button", "caption", "colgroup", "dd", "details",
-  "dialog", "div", "dl", "dt", "fieldset", "figcaption", "figure", "footer", "h1", "h2", "h3",
-  "h4", "h5", "h6", "header", "hgroup", "li", "main", "menu", "nav", "object", "ol", "p", "pre",
-  "section", "summary", "table", "tbody", "td", "tfoot", "th", "thead", "tr", "ul",
-};
+#[rustfmt::skip]
+fn is_pops_open_descendants_tag(value: &str) -> bool {
+  matches!(
+    value,
+    "address" | "article" | "aside" | "blockquote" | "button" | "caption" | "colgroup" | "dd"
+      | "details" | "dialog" | "div" | "dl" | "dt" | "fieldset" | "figcaption" | "figure"
+      | "footer" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "header" | "hgroup" | "li" | "main"
+      | "menu" | "nav" | "object" | "ol" | "p" | "pre" | "section" | "summary" | "table" | "tbody"
+      | "td" | "tfoot" | "th" | "thead" | "tr" | "ul"
+  )
+}
 
 /// Whether the end tag of `tag` pops whatever is still open below it, so that a
 /// special descendant need not close itself.
 pub fn pops_open_descendants(tag: &str) -> bool {
-  POPS_OPEN_DESCENDANTS_TAGS.contains(tag)
+  is_pops_open_descendants_tag(tag)
 }
 
 // Html start tags that end foreign content: the parser pops the open svg or
 // mathml elements and inserts these in the html namespace, while vdom creates
 // them in the foreign namespace their ast node carries. Only at html
 // integration points (`foreignObject`, `mi`, ...) do html children stay.
-static FOREIGN_BREAKOUT_TAGS: phf::Set<&'static str> = phf_set! {
-  "b", "blockquote", "body", "br", "code", "dd", "div", "dl", "dt", "em", "embed", "h1", "h2",
-  "h3", "h4", "h5", "h6", "head", "hr", "i", "img", "li", "menu", "meta", "ol", "p", "pre", "ruby",
-  "s", "small", "span", "strong", "sub", "sup", "table", "u", "ul", "var",
-};
-
 /// Whether the html parser moves `tag` out of the foreign content it was
 /// written in, so that it cannot share a template string with its parent.
+#[rustfmt::skip]
 pub fn is_foreign_breakout_tag(tag: &str) -> bool {
-  FOREIGN_BREAKOUT_TAGS.contains(tag)
+  matches!(
+    tag,
+    "b" | "blockquote" | "body" | "br" | "code" | "dd" | "div" | "dl" | "dt" | "em" | "embed"
+      | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "head" | "hr" | "i" | "img" | "li" | "menu"
+      | "meta" | "ol" | "p" | "pre" | "ruby" | "s" | "small" | "span" | "strong" | "sub" | "sup"
+      | "table" | "u" | "ul" | "var"
+  )
 }
 
 // Table parts whose text content other than whitespace the parser
 // foster-parents in front of the table.
-static FOSTER_PARENTING_TAGS: phf::Set<&'static str> =
-  phf_set! { "colgroup", "table", "tbody", "tfoot", "thead", "tr" };
-
 /// Whether the html parser foster-parents the text of `tag` out of it, so that
 /// such text cannot be written into the same template string.
+#[rustfmt::skip]
 pub fn is_foster_parenting_tag(tag: &str) -> bool {
-  FOSTER_PARENTING_TAGS.contains(tag)
+  matches!(tag, "colgroup" | "table" | "tbody" | "tfoot" | "thead" | "tr")
 }
 
 // html elements sit under a foreign one only at an integration point, which is
@@ -141,10 +168,10 @@ pub fn enter_open_scope(scope: i32, tag: &str, ns: i32) -> i32 {
   if is_foreign(ns) {
     return scope & !(IN_BUTTON_SCOPE | IN_SCOPE | IN_LIST_ITEM_SEARCH);
   }
-  if SCOPE_BOUNDARY_TAGS.contains(tag) {
+  if is_scope_boundary_tag(tag) {
     scope &= !(IN_BUTTON_SCOPE | IN_SCOPE);
   }
-  if FORMATTING_MARKER_TAGS.contains(tag) {
+  if is_formatting_marker_tag(tag) {
     scope &= !BEFORE_MARKER;
   }
   if ends_list_item_search(tag) {
@@ -186,7 +213,7 @@ pub fn closes_open_ancestor(tag: &str, ns: i32, parent_tag: &str, scope: i32) ->
   if is_foreign(ns) {
     return false;
   }
-  if P_CLOSING_TAGS.contains(tag) && scope & open_scope::P != 0 {
+  if is_p_closing_tag(tag) && scope & open_scope::P != 0 {
     return true;
   }
   match tag {
@@ -195,7 +222,7 @@ pub fn closes_open_ancestor(tag: &str, ns: i32, parent_tag: &str, scope: i32) ->
     "button" => scope & open_scope::BUTTON != 0,
     "a" => scope & open_scope::A != 0,
     "form" => scope & open_scope::FORM != 0,
-    "rt" | "rp" => scope & open_scope::RUBY != 0 && IMPLIED_END_TAGS.contains(parent_tag),
+    "rt" | "rp" => scope & open_scope::RUBY != 0 && is_implied_end_tag(parent_tag),
     _ => false,
   }
 }

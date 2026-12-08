@@ -6,7 +6,6 @@ use std::borrow::Cow;
 use oxc_ast::builder::AstBuilder;
 use oxc_parser::Parser;
 use oxc_span::{GetSpan, SPAN, SourceType, Span};
-use phf::phf_set;
 
 use crate::{
   options::TransformOptions,
@@ -40,37 +39,15 @@ pub fn is_literal_whitelisted(key: &str) -> bool {
   LITERAL_WHITELIST.contains(&key)
 }
 
-static GLOBALLY_ALLOWED: phf::Set<&'static str> = phf_set! {
-    "Infinity",
-    "undefined",
-    "NaN",
-    "isFinite",
-    "isNaN",
-    "parseFloat",
-    "parseInt",
-    "decodeURI",
-    "decodeURIComponent",
-    "encodeURI",
-    "encodeURIComponent",
-    "Math",
-    "Number",
-    "Date",
-    "Array",
-    "Object",
-    "Boolean",
-    "String",
-    "RegExp",
-    "Map",
-    "Set",
-    "JSON",
-    "Intl",
-    "BigInt",
-    "console",
-    "Error",
-    "Symbol",
-};
+#[rustfmt::skip]
 pub fn is_globally_allowed(key: &str) -> bool {
-  GLOBALLY_ALLOWED.contains(key)
+  matches!(
+    key,
+    "Infinity" | "undefined" | "NaN" | "isFinite" | "isNaN" | "parseFloat" | "parseInt"
+      | "decodeURI" | "decodeURIComponent" | "encodeURI" | "encodeURIComponent" | "Math"
+      | "Number" | "Date" | "Array" | "Object" | "Boolean" | "String" | "RegExp" | "Map" | "Set"
+      | "JSON" | "Intl" | "BigInt" | "console" | "Error" | "Symbol"
+  )
 }
 
 pub fn parse_expression<'a>(

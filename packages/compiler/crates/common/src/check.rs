@@ -71,6 +71,15 @@ pub fn is_constant_node(node: &Expression) -> bool {
   }
 }
 
+// The tag/attribute tables below are `matches!` rather than `phf_set!`. `phf`
+// hashes the key with SipHash13 first, which costs a flat ~15ns no matter how
+// small the set is; a literal `match` compiles down to a length switch plus a
+// few byte compares (1-4ns for every table here). These lookups all sit on the
+// per-element path, so the difference is worth the hand-wrapped literal lists,
+// which is also why they carry `#[rustfmt::skip]`. The three tables at the end
+// that only `stringifyStatic` (or nothing at all) consults stay on `phf`:
+// converting those too measured slower, because of the code they add.
+
 // https://developer.mozilla.org/en-US/docs/Web/HTML/Element
 static HTML_TAGS: phf::Set<&'static str> = phf_set! {
   "html", "body", "base", "head", "link", "meta", "style", "title", "address", "article", "aside",
@@ -89,30 +98,36 @@ pub fn is_html_tag(tag_name: &str) -> bool {
 }
 
 // https://developer.mozilla.org/en-US/docs/Web/SVG/Element
-static SVG_TAGS: phf::Set<&'static str> = phf_set! {
-  "svg", "animate", "animateMotion", "animateTransform", "circle", "clipPath", "color-profile", "defs", "desc",
-  "discard", "ellipse", "feBlend", "feColorMatrix", "feComponentTransfer",  "feComposite", "feConvolveMatrix",
-  "feDiffuseLighting", "feDisplacementMap", "feDistantLight", "feDropShadow", "feFlood", "feFuncA", "feFuncB",
-  "feFuncG", "feFuncR", "feGaussianBlur", "feImage", "feMerge", "feMergeNode", "feMorphology", "feOffset", "fePointLight",
-  "feSpecularLighting", "feSpotLight", "feTile", "feTurbulence", "filter", "foreignObject", "g", "hatch", "hatchpath",
-  "image", "line", "linearGradient", "marker", "mask", "mesh", "meshgradient", "meshpatch", "meshrow", "metadata",
-  "mpath", "path", "pattern", "polygon", "polyline", "radialGradient", "rect", "set", "solidcolor", "stop",
-  "switch", "symbol", "text", "textPath", "title", "tspan", "unknown", "use", "view",
-};
+#[rustfmt::skip]
 pub fn is_svg_tag(tag_name: &str) -> bool {
-  SVG_TAGS.contains(tag_name)
+  matches!(
+    tag_name,
+    "svg" | "animate" | "animateMotion" | "animateTransform" | "circle" | "clipPath"
+      | "color-profile" | "defs" | "desc" | "discard" | "ellipse" | "feBlend" | "feColorMatrix"
+      | "feComponentTransfer" | "feComposite" | "feConvolveMatrix" | "feDiffuseLighting"
+      | "feDisplacementMap" | "feDistantLight" | "feDropShadow" | "feFlood" | "feFuncA"
+      | "feFuncB" | "feFuncG" | "feFuncR" | "feGaussianBlur" | "feImage" | "feMerge"
+      | "feMergeNode" | "feMorphology" | "feOffset" | "fePointLight" | "feSpecularLighting"
+      | "feSpotLight" | "feTile" | "feTurbulence" | "filter" | "foreignObject" | "g" | "hatch"
+      | "hatchpath" | "image" | "line" | "linearGradient" | "marker" | "mask" | "mesh"
+      | "meshgradient" | "meshpatch" | "meshrow" | "metadata" | "mpath" | "path" | "pattern"
+      | "polygon" | "polyline" | "radialGradient" | "rect" | "set" | "solidcolor" | "stop"
+      | "switch" | "symbol" | "text" | "textPath" | "title" | "tspan" | "unknown" | "use" | "view"
+  )
 }
 
 // https://www.w3.org/TR/mathml4/ (content elements excluded)
-static MATH_TAGS: phf::Set<&'static str> = phf_set! {
-  "annotation", "annotation-xml", "maction", "maligngroup", "malignmark", "math", "menclose",
-  "merror", "mfenced", "mfrac", "mfraction", "mglyph", "mi", "mlabeledtr", "mlongdiv", "mmultiscripts",
-  "mn", "mo", "mover", "mpadded", "mphantom", "mprescripts", "mrow", "ms", "mscarries", "mscarry",
-  "msgroup", "msline", "mspace", "msqrt", "msrow", "mstack", "mstyle", "msub", "msubsup", "msup",
-  "mtable", "mtd", "mtext", "mtr", "munder", "munderover", "none", "semantics"
-};
+#[rustfmt::skip]
 pub fn is_math_ml_tag(tag_name: &str) -> bool {
-  MATH_TAGS.contains(tag_name)
+  matches!(
+    tag_name,
+    "annotation" | "annotation-xml" | "maction" | "maligngroup" | "malignmark" | "math"
+      | "menclose" | "merror" | "mfenced" | "mfrac" | "mfraction" | "mglyph" | "mi" | "mlabeledtr"
+      | "mlongdiv" | "mmultiscripts" | "mn" | "mo" | "mover" | "mpadded" | "mphantom"
+      | "mprescripts" | "mrow" | "ms" | "mscarries" | "mscarry" | "msgroup" | "msline" | "mspace"
+      | "msqrt" | "msrow" | "mstack" | "mstyle" | "msub" | "msubsup" | "msup" | "mtable" | "mtd"
+      | "mtext" | "mtr" | "munder" | "munderover" | "none" | "semantics"
+  )
 }
 
 // Mirrors `compiler-dom`'s `getNamespace`: resolves the namespace of `tag`
@@ -202,21 +217,23 @@ pub fn is_native_tag(tag: &str) -> bool {
       .is_some_and(|c| !(c.is_ascii_uppercase() || !c.is_ascii() || c == '_' || c == '$'))
 }
 
-static VOID_TAGS: phf::Set<&'static str> = phf_set! {
-  "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source",
-  "track", "wbr",
-};
+#[rustfmt::skip]
 pub fn is_void_tag(tag_name: &str) -> bool {
-  VOID_TAGS.contains(tag_name)
+  matches!(
+    tag_name,
+    "area" | "base" | "br" | "col" | "embed" | "hr" | "img" | "input" | "link" | "meta" | "param"
+      | "source" | "track" | "wbr"
+  )
 }
 
 // https://html.spec.whatwg.org/multipage/parsing.html#formatting
-static FORMATTING_TAGS: phf::Set<&'static str> = phf_set! {
-  "a", "b", "big", "code", "em", "font", "i", "nobr", "s", "small", "strike", "strong",
-  "tt", "u",
-};
+#[rustfmt::skip]
 pub fn is_formatting_tag(tag_name: &str) -> bool {
-  FORMATTING_TAGS.contains(tag_name)
+  matches!(
+    tag_name,
+    "a" | "b" | "big" | "code" | "em" | "font" | "i" | "nobr" | "s" | "small" | "strike"
+      | "strong" | "tt" | "u"
+  )
 }
 
 // Elements that always require explicit closing tags due to HTML parsing rules.
@@ -224,13 +241,14 @@ pub fn is_formatting_tag(tag_name: &str) -> bool {
 // - Formatting elements (a, b, i, etc.) - handled by FORMATTING_TAGS
 // - Elements with special parsing rules
 // - Scope boundary elements
-static ALWAYS_CLOSE_TAGS: phf::Set<&'static str> = phf_set! {
-  "title", "style", "script", "noscript", "template", // raw text / special parsing
-  "object", "table", "button", "textarea", "select", "iframe", "fieldset", "form", // scope boundary / form elements
-  "foreignObject", "desc", "mi", "mo", "mn", "ms", "mtext", "annotation-xml", // foreign scope boundary
-};
+#[rustfmt::skip]
 pub fn is_always_close_tag(tag_name: &str) -> bool {
-  ALWAYS_CLOSE_TAGS.contains(tag_name)
+  matches!(
+    tag_name,
+    "title" | "style" | "script" | "noscript" | "template" | "object" | "table" | "button"
+      | "textarea" | "select" | "iframe" | "fieldset" | "form" | "foreignObject" | "desc" | "mi"
+      | "mo" | "mn" | "ms" | "mtext" | "annotation-xml"
+  )
 }
 
 // Tags for which the HTML parser drops the first newline after the start tag.
@@ -239,58 +257,64 @@ pub fn is_ignore_newline_tag(tag_name: &str) -> bool {
   matches!(tag_name, "pre" | "textarea")
 }
 
-static BUILD_IN_DIRECTIVE: phf::Set<&'static str> = phf_set! {
-  "bind", "cloak", "else-if", "else", "for", "html", "if", "model", "on", "once", "pre", "show",
-  "slot", "slots", "text", "memo",
-};
+#[rustfmt::skip]
 pub fn is_built_in_directive(prop_name: &str) -> bool {
-  BUILD_IN_DIRECTIVE.contains(prop_name)
+  matches!(
+    prop_name,
+    "bind" | "cloak" | "else-if" | "else" | "for" | "html" | "if" | "model" | "on" | "once"
+      | "pre" | "show" | "slot" | "slots" | "text" | "memo"
+  )
 }
 
-static BOOLEAN_ATTRS: phf::Set<&'static str> = phf_set! {
-  "itemscope", "allowfullscreen", "formnovalidate", "ismap", "nomodule", "novalidate", "readonly",
-  "async", "autofocus", "autoplay", "controls", "default", "defer", "disabled", "hidden",
-  "inert", "loop", "open", "required", "reversed", "scoped", "seamless",
-  "checked", "muted", "multiple", "selected"
-};
+#[rustfmt::skip]
 pub fn is_boolean_attr(prop_name: &str) -> bool {
-  BOOLEAN_ATTRS.contains(prop_name)
+  matches!(
+    prop_name,
+    "itemscope" | "allowfullscreen" | "formnovalidate" | "ismap" | "nomodule" | "novalidate"
+      | "readonly" | "async" | "autofocus" | "autoplay" | "controls" | "default" | "defer"
+      | "disabled" | "hidden" | "inert" | "loop" | "open" | "required" | "reversed" | "scoped"
+      | "seamless" | "checked" | "muted" | "multiple" | "selected"
+  )
 }
 
 // Boolean attributes whose name differs from their dom property; `setAttr`
 // inspects the raw value before `setAttribute`.
-static SPECIAL_BOOLEAN_ATTRS: phf::Set<&'static str> = phf_set! {
-  "itemscope", "allowfullscreen", "formnovalidate", "ismap", "nomodule", "novalidate", "readonly"
-};
+#[rustfmt::skip]
 pub fn is_special_boolean_attr(prop_name: &str) -> bool {
-  SPECIAL_BOOLEAN_ATTRS.contains(prop_name)
+  matches!(
+    prop_name,
+    "itemscope" | "allowfullscreen" | "formnovalidate" | "ismap" | "nomodule" | "novalidate"
+      | "readonly"
+  )
 }
 
 // `isKnownHtmlAttr` upstream, generated from
 // https://developer.mozilla.org/en-US/docs/Web/HTML/Attributes. The parser
 // lowercases a name in the template string, so a camelCase spelling of one of
 // these still lands on the real attribute (`tabIndex` -> `tabindex`).
-static KNOWN_HTML_ATTRS: phf::Set<&'static str> = phf_set! {
-  "accept", "accept-charset", "accesskey", "action", "align", "allow", "alt", "async",
-  "autocapitalize", "autocomplete", "autofocus", "autoplay", "background", "bgcolor",
-  "border", "buffered", "capture", "challenge", "charset", "checked", "cite", "class",
-  "code", "codebase", "color", "cols", "colspan", "content", "contenteditable",
-  "contextmenu", "controls", "coords", "crossorigin", "csp", "data", "datetime", "decoding",
-  "default", "defer", "dir", "dirname", "disabled", "download", "draggable", "dropzone",
-  "enctype", "enterkeyhint", "for", "form", "formaction", "formenctype", "formmethod",
-  "formnovalidate", "formtarget", "headers", "height", "hidden", "high", "href", "hreflang",
-  "http-equiv", "icon", "id", "importance", "inert", "integrity", "ismap", "itemprop",
-  "keytype", "kind", "label", "lang", "language", "loading", "list", "loop", "low",
-  "manifest", "max", "maxlength", "minlength", "media", "min", "multiple", "muted", "name",
-  "novalidate", "open", "optimum", "pattern", "ping", "placeholder", "poster", "preload",
-  "radiogroup", "readonly", "referrerpolicy", "rel", "required", "reversed", "rows",
-  "rowspan", "sandbox", "scope", "scoped", "selected", "shape", "size", "sizes", "slot",
-  "span", "spellcheck", "src", "srcdoc", "srclang", "srcset", "start", "step", "style",
-  "summary", "tabindex", "target", "title", "translate", "type", "usemap", "value", "width",
-  "wrap"
-};
+#[rustfmt::skip]
 pub fn is_known_html_attr(prop_name: &str) -> bool {
-  KNOWN_HTML_ATTRS.contains(prop_name)
+  matches!(
+    prop_name,
+    "accept" | "accept-charset" | "accesskey" | "action" | "align" | "allow" | "alt" | "async"
+      | "autocapitalize" | "autocomplete" | "autofocus" | "autoplay" | "background" | "bgcolor"
+      | "border" | "buffered" | "capture" | "challenge" | "charset" | "checked" | "cite" | "class"
+      | "code" | "codebase" | "color" | "cols" | "colspan" | "content" | "contenteditable"
+      | "contextmenu" | "controls" | "coords" | "crossorigin" | "csp" | "data" | "datetime"
+      | "decoding" | "default" | "defer" | "dir" | "dirname" | "disabled" | "download"
+      | "draggable" | "dropzone" | "enctype" | "enterkeyhint" | "for" | "form" | "formaction"
+      | "formenctype" | "formmethod" | "formnovalidate" | "formtarget" | "headers" | "height"
+      | "hidden" | "high" | "href" | "hreflang" | "http-equiv" | "icon" | "id" | "importance"
+      | "inert" | "integrity" | "ismap" | "itemprop" | "keytype" | "kind" | "label" | "lang"
+      | "language" | "loading" | "list" | "loop" | "low" | "manifest" | "max" | "maxlength"
+      | "minlength" | "media" | "min" | "multiple" | "muted" | "name" | "novalidate" | "open"
+      | "optimum" | "pattern" | "ping" | "placeholder" | "poster" | "preload" | "radiogroup"
+      | "readonly" | "referrerpolicy" | "rel" | "required" | "reversed" | "rows" | "rowspan"
+      | "sandbox" | "scope" | "scoped" | "selected" | "shape" | "size" | "sizes" | "slot" | "span"
+      | "spellcheck" | "src" | "srcdoc" | "srclang" | "srcset" | "start" | "step" | "style"
+      | "summary" | "tabindex" | "target" | "title" | "translate" | "type" | "usemap" | "value"
+      | "width" | "wrap"
+  )
 }
 
 // Same split as `@vue/shared`: `stringifyStatic` has to know whether an
@@ -384,15 +408,15 @@ pub fn is_simple_identifier(s: &str) -> bool {
   true
 }
 
-static DELEGATED_EVENTS: phf::Set<&'static str> = phf_set! {
-  "beforeinput", "click", "dblclick", "contextmenu", "focusin", "focusout", "input",
-  "keydown", "keyup", "mousedown", "mousemove", "mouseout", "mouseover", "mouseup",
-  "pointerdown", "pointermove", "pointerout", "pointerover", "pointerup",
-  "touchend", "touchmove", "touchstart",
-};
-
+#[rustfmt::skip]
 pub fn is_delegated_event(event: &str) -> bool {
-  DELEGATED_EVENTS.contains(event)
+  matches!(
+    event,
+    "beforeinput" | "click" | "dblclick" | "contextmenu" | "focusin" | "focusout" | "input"
+      | "keydown" | "keyup" | "mousedown" | "mousemove" | "mouseout" | "mouseover" | "mouseup"
+      | "pointerdown" | "pointermove" | "pointerout" | "pointerover" | "pointerup" | "touchend"
+      | "touchmove" | "touchstart"
+  )
 }
 
 pub fn is_event_option_modifier(modifier: &str) -> bool {
@@ -420,21 +444,13 @@ pub fn is_keyboard_event(key: &str) -> bool {
   matches!(key, "keyup" | "keydown" | "keypress")
 }
 
-static RESERVED_PROP: phf::Set<&str> = phf_set!(
-  "",
-  "key",
-  "ref",
-  "ref_for",
-  "ref_key",
-  "onVnodeBeforeMount",
-  "onVnodeMounted",
-  "onVnodeBeforeUpdate",
-  "onVnodeUpdated",
-  "onVnodeBeforeUnmount",
-  "onVnodeUnmounted",
-);
+#[rustfmt::skip]
 pub fn is_reserved_prop(name: &str) -> bool {
-  RESERVED_PROP.contains(name)
+  matches!(
+    name,
+    "" | "key" | "ref" | "ref_for" | "ref_key" | "onVnodeBeforeMount" | "onVnodeMounted"
+      | "onVnodeBeforeUpdate" | "onVnodeUpdated" | "onVnodeBeforeUnmount" | "onVnodeUnmounted"
+  )
 }
 
 pub fn is_event(mut s: &str) -> bool {
