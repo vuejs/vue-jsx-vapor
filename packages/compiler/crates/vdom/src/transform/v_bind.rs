@@ -24,7 +24,7 @@ pub fn transform_v_bind<'a>(
     JSXAttributeName::Identifier(name) => name.name.as_ref(),
     JSXAttributeName::NamespacedName(name) => name.span.source_text(context.source_text),
   };
-  let name_splited: Vec<&str> = resolve_prop_name(name_string);
+  let name_splited = resolve_prop_name(name_string);
   let modifiers = name_splited[1..].to_vec();
   let mut arg = Cow::Borrowed(name_splited[0]);
 

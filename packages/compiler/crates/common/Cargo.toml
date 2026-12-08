@@ -21,3 +21,4 @@ phf = { workspace = true }
 indexmap = { workspace = true }
 rustc-hash = { workspace = true }
 html-escape = { workspace = true }
+smallvec = { workspace = true }

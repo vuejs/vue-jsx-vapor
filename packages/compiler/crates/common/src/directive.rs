@@ -4,6 +4,8 @@ use oxc_ast::ast::{
 };
 use std::borrow::Cow;
 
+use smallvec::SmallVec;
+
 use oxc_allocator::{GetAllocator, TakeIn};
 use oxc_ast::builder::AstBuilder;
 use oxc_span::{SPAN, SourceType, Span};
@@ -34,8 +36,8 @@ pub struct DirectiveNode<'a> {
   pub span: Span,
 }
 
-pub fn resolve_prop_name(name_string: &str) -> Vec<&str> {
-  let mut name_splited: Vec<&str> = name_string.split("_").collect();
+pub fn resolve_prop_name(name_string: &str) -> SmallVec<[&str; 1]> {
+  let mut name_splited: SmallVec<[&str; 1]> = name_string.split("_").collect();
   if name_string.starts_with("_")
     && let Some(offset) = name_string.chars().position(|s| s != '_')
   {
@@ -102,7 +104,7 @@ pub fn resolve_directive<'a>(
 
   if !matches!(node.name, JSXAttributeName::NamespacedName(_)) {
     if modifiers.is_empty() {
-      let name_string_splited: Vec<&str> = resolve_prop_name(name_string);
+      let name_string_splited = resolve_prop_name(name_string);
       if name_string_splited.len() > 1 {
         modifiers = name_string_splited[1..]
           .iter()
@@ -120,7 +122,10 @@ pub fn resolve_directive<'a>(
           .map(|s| s.to_string())
           .collect::<Vec<_>>();
       }
-      arg_string = Cow::Owned(resolve_prop_name(splited[1]).join("."));
+      // Bind first so the `SmallVec` temporary (and its borrow of
+      // `arg_string`) is dropped before the assignment below.
+      let joined = resolve_prop_name(splited[1]).join(".");
+      arg_string = Cow::Owned(joined);
     } else {
       let mut splited = resolve_prop_name(arg_string.as_ref())
         .into_iter()

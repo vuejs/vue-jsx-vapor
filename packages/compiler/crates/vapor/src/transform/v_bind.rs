@@ -90,7 +90,7 @@ pub fn transform_v_bind<'a>(
     JSXAttributeName::Identifier(name) => name.name.as_str(),
     JSXAttributeName::NamespacedName(name) => name.span.source_text(context.source_text),
   };
-  let name_splited: Vec<&str> = resolve_prop_name(name_string);
+  let name_splited = resolve_prop_name(name_string);
   // same as vdom: the key of a `<slot>` is also a slot prop
   let slot_key = name_splited[0] == "key" && directives.tag_name == "slot";
   if is_reserved_prop(name_splited[0]) && !slot_key {

@@ -177,6 +177,7 @@ dependencies = [
  "oxc_span",
  "phf",
  "rustc-hash",
+ "smallvec",
 ]
 
 [[package]]
