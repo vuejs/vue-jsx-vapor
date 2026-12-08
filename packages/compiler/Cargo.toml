@@ -70,6 +70,16 @@ harness = false
 [build-dependencies]
 napi-build = "2.7.0"
 
+# mimalloc is the global allocator (see `src/lib.rs`). Not for wasm: mimalloc
+# has no wasm32 backend, and the WASI build keeps the default allocator. Linux
+# and Android are `cdylib`s loaded into Node, where the static TLS model does
+# not apply, so they need `local_dynamic_tls`.
+[target.'cfg(all(not(target_family = "wasm"), not(any(target_os = "linux", target_os = "android"))))'.dependencies]
+mimalloc = { version = "0.1.52", default-features = false }
+
+[target.'cfg(all(not(target_family = "wasm"), any(target_os = "linux", target_os = "android")))'.dependencies]
+mimalloc = { version = "0.1.52", default-features = false, features = ["local_dynamic_tls"] }
+
 [profile.release]
 lto = true
 codegen-units = 1
