@@ -74,10 +74,15 @@ napi-build = "2.7.0"
 # has no wasm32 backend, and the WASI build keeps the default allocator. Linux
 # and Android are `cdylib`s loaded into Node, where the static TLS model does
 # not apply, so they need `local_dynamic_tls`.
+#
+# Not for linux-gnu: those are built with `--use-napi-cross`, whose glibc 2.17
+# toolchain ships GCC 4.8, while `libmimalloc-sys` passes `-Wno-error=date-time`
+# — an option GCC only learnt in 4.9, so it is a hard error there. musl builds
+# go through zig and are unaffected.
 [target.'cfg(all(not(target_family = "wasm"), not(any(target_os = "linux", target_os = "android"))))'.dependencies]
 mimalloc = { version = "0.1.52", default-features = false }
 
-[target.'cfg(all(not(target_family = "wasm"), any(target_os = "linux", target_os = "android")))'.dependencies]
+[target.'cfg(all(not(target_family = "wasm"), any(target_os = "linux", target_os = "android"), not(all(target_os = "linux", target_env = "gnu"))))'.dependencies]
 mimalloc = { version = "0.1.52", default-features = false, features = ["local_dynamic_tls"] }
 
 [profile.release]

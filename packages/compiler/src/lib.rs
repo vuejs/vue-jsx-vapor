@@ -27,9 +27,10 @@ use crate::transform::Transform;
 // peak RSS. It also leaves the AST arena (`oxc_allocator`) untouched, since that
 // never reaches the global allocator.
 //
-// Skipped on wasm: mimalloc has no wasm32 backend, and the WASI build has no
-// allocation pressure worth chasing.
-#[cfg(not(target_family = "wasm"))]
+// Skipped on wasm (no mimalloc backend) and on linux-gnu (the release build for
+// that target uses a GCC 4.8 cross toolchain, which `libmimalloc-sys` cannot
+// compile — see `Cargo.toml`).
+#[cfg(not(any(target_family = "wasm", all(target_os = "linux", target_env = "gnu"))))]
 #[global_allocator]
 static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
