@@ -3,6 +3,8 @@ import {
   Fragment,
   getCurrentInstance,
   useAttrs,
+  renderList,
+  shallowRef,
   type Block,
   type ComponentObjectPropsOptions,
   type ComponentTypeEmits,
@@ -462,6 +464,13 @@ export const VaporFor = <
     slots: VaporForSlots<T, Item, GetKey>
   },
 ): Block => {
+  // The server has no vapor runtime, so `createFor` is missing there — except
+  // when `vue` is aliased to the browser build, where it exists but only warns.
+  // `currentInstance` (set by vapor's `setupComponent`, never on the server) is
+  // the real divider; `getCurrentInstance()` drops vapor instances.
+  if (!Vue.createFor || !(Vue as any).currentInstance) {
+    return serverFor(props, slots) as Block
+  }
   return Vue.createFor(
     () => props.in as any,
     (item, key, index) => {
@@ -478,3 +487,20 @@ export const VaporFor = <
   )
 }
 VaporFor.__vapor = true
+
+// Server half: vnodes instead of a block, with the arguments `createFor` would
+// have passed. `renderList` is v-for's walker — the copy on `vue`, since the
+// browser build inlines its own internals.
+function serverFor(props: any, slots: any): Block | null {
+  if (!slots.default) return null
+  const keyed = props.getKey !== undefined
+  return renderList(props.in as any, (value: any, key: any, index: any) => {
+    // `shallowRef(value)` returns the value itself when it is already a ref.
+    const valueRef = shallowRef()
+    valueRef.value = value
+    const row = slots.default(keyed ? valueRef : value, shallowRef(key), shallowRef(index)) as any[]
+    // A slot returns an array even for a single root; passed on as is, every row
+    // would get a fragment of its own.
+    return row.length > 1 ? Vue.createVNode(Fragment, null, row) : (row[0] ?? null)
+  }) as Block
+}
