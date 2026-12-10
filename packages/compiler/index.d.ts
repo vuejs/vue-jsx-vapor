@@ -115,10 +115,7 @@ export interface CompilerOptions {
   mergeProps?: boolean
 }
 
-export declare function transform(
-  source: string,
-  options?: CompilerOptions | undefined | null,
-): TransformReturn
+export declare function transform(source: string, options?: CompilerOptions | undefined | null): TransformReturn
 
 export interface TransformReturn {
   code: string

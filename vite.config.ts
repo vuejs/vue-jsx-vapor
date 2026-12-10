@@ -7,6 +7,18 @@ export default defineConfig({
   fmt: {
     semi: false,
     singleQuote: true,
+    // napi-rs rewrites these on every build, so formatting them only means the
+    // next build shows up as a diff again.
+    ignorePatterns: [
+      'packages/compiler/index.js',
+      'packages/compiler/index.d.ts',
+      'packages/compiler/browser.js',
+      'packages/compiler/compiler.wasi.cjs',
+      'packages/compiler/compiler.wasi-browser.js',
+      'packages/compiler/compiler.wasi.d.cts',
+      'packages/compiler/wasi-worker.mjs',
+      'packages/compiler/wasi-worker-browser.mjs',
+    ],
   },
   lint: {
     plugins: ['oxc', 'typescript', 'unicorn', 'react', 'import', 'node', 'jsdoc'],

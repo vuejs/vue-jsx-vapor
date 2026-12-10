@@ -156,14 +156,19 @@ function __writeCrashReport(report, error) {
   let length = 0
   try {
     const body = new Uint8Array(report, 12)
-    const isObject = error !== null && (typeof error === 'object' || typeof error === 'function')
+    const isObject =
+      error !== null && (typeof error === 'object' || typeof error === 'function')
     const name = isObject && typeof error.name === 'string' ? error.name : 'Error'
-    const message = isObject && typeof error.message === 'string' ? error.message : String(error)
+    const message = isObject && typeof error.message === 'string'
+      ? error.message
+      : String(error)
     const stack = isObject && typeof error.stack === 'string' ? error.stack : undefined
     const encoder = new TextEncoder()
     let bytes = encoder.encode(JSON.stringify({ name, message, stack }))
     if (bytes.length > body.length) {
-      bytes = encoder.encode(JSON.stringify({ name, message: message.slice(0, body.length >> 3) }))
+      bytes = encoder.encode(
+        JSON.stringify({ name, message: message.slice(0, body.length >> 3) }),
+      )
     }
     if (bytes.length <= body.length) {
       body.set(bytes)
